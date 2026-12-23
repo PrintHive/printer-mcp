@@ -1,0 +1,11 @@
+node_modules/
+dist/
+states/
+*.log
+*.tsbuildinfo
+*.tgz
+*.sqlite*
+
+printer-mcp-source.zip
+*.printer
+printers.json

@@ -1,0 +1,14 @@
+{
+  "name": "printer-mcp-collector",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test.mjs",
+    "start": "node server.ts"
+  },
+  "dependencies": {
+    "@trpc/server": "^11.37.2",
+    "fastify": "^5.12.10",
+    "zod": "^4.6.7"
+  }
+}
