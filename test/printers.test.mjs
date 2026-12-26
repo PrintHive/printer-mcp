@@ -8,7 +8,12 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { Effect, Stream } from "effect";
 import { serve } from "@printhive/mqtt/server";
-import { inspectCertificate, query, normalize } from "../dist/printers.js";
+import {
+  inspectCertificate,
+  query,
+  normalize,
+  control,
+} from "../dist/printers.js";
 
 test("Bambu TLS enrollment, authenticated request and response", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "mqtt-"));
@@ -56,11 +61,19 @@ test("Bambu TLS enrollment, authenticated request and response", async (t) => {
               Stream.runForEach((packet) => {
                 if (packet._tag !== "Publish") return Effect.void;
                 assert.equal(packet.topic, "device/" + serial + "/request");
-                assert.equal(
-                  JSON.parse(Buffer.from(packet.payload).toString()).pushing
-                    .command,
-                  "pushall",
+                const request = JSON.parse(
+                  Buffer.from(packet.payload).toString(),
                 );
+                if (request.print) {
+                  assert.ok(["pause", "stop"].includes(request.print.command));
+                  return s.publish(
+                    "device/" + serial + "/report",
+                    JSON.stringify({
+                      print: { ...request.print, result: "success" },
+                    }),
+                  );
+                }
+                assert.equal(request.pushing.command, "pushall");
                 return s.publish(
                   "device/" + serial + "/report",
                   JSON.stringify({
@@ -84,6 +97,8 @@ test("Bambu TLS enrollment, authenticated request and response", async (t) => {
         const data = yield* Effect.promise(() => query(p, "example"));
         assert.equal(data.state, "running");
         assert.equal(data.progressPercent, 31);
+        for (const action of ["pause", "stop"])
+          yield* Effect.promise(() => control(p, "example", action, data));
       }),
     ),
   );

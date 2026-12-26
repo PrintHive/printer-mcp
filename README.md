@@ -1,6 +1,6 @@
 # Printer MCP
 
-Ask your AI client “Which printers are running?” or “How far along is studio-1?” This local, read-only MCP server talks directly to printers on your LAN. No PrintHive account, hosted API, or cloud relay is required. It never starts, pauses or cancels a print. Optional PrintHive cloud features are isolated from local printer access.
+Ask your AI client “Which printers are running?” or “How far along is studio-1?” This local MCP server is read-only by default and talks directly to printers on your LAN. No PrintHive account, hosted API, or cloud relay is required. It cannot start a print. Pause and Stop require local opt-in and separate confirmation. Optional PrintHive cloud features are isolated from local printer access.
 
 ## Pair your first printer
 
@@ -33,9 +33,50 @@ These are protocol-level integrations tested against local emulators. Physical p
 
 - `list_printers` returns aliases, protocols and known Bambu models.
 - `printer_status` takes a saved `name` and returns state, progress and available temperatures.
+- `printer_monitor` opens the inline monitor for one saved `name`. It can return a job name and a camera still to the client.
 - `fleet_status` checks up to four printers concurrently per batch. Connected means a valid response during this check. Saved counts entries, including offline printers.
 - Run `node dist/cli.js discover` to listen for Bambu announcements, `list` to inspect endpoints or `remove studio-1` to forget a device and delete its local keyring record. Remove and pair again after credential, IP or certificate changes. A request already in flight may finish.
 - For an installed command, run `npm install -g .` from the built checkout and use `printer-mcp` in place of `node dist/cli.js`.
+
+## Inline Print Hive monitor
+
+Ask **“Use printer_monitor to show studio-1. How long is left and are there any warnings?”** In Claude or another host with MCP Apps and local server support, the card refreshes every 15 seconds while visible. Use Refresh for an immediate check. Clients without Apps get a text summary and, when configured, a single JPEG. The local server must be running and able to reach the paired printer. Cloud Observer accounts alone cannot open a LAN monitor.
+
+| Adapter | Job and timing | Camera options |
+| --- | --- | --- |
+| Bambu LAN | MQTT job, percent, remaining minutes, layers, HMS alert indicator and known model | Pinned JPEG over TLS on port 6000 for compatible firmware, or a local bridge for RTSPS |
+| Moonraker / Klipper | File, layer info when supplied by the slicer, approximate ETA extrapolated from elapsed print time and file progress | Local MJPEG or JPEG, e.g. Crowsnest |
+| OctoPrint | Job API, remaining time and optional temperatures from the printer API | Local MJPEG or JPEG |
+| PrusaLink | Job number, remaining time and temperatures from v1 status | Local MJPEG or JPEG |
+
+Timing is approximate. The card uses the viewer's clock and the text summary uses UTC. Missing readings are omitted or marked unavailable. Layer advancement requires two observations of the same job. Temperature status compares active heater readings to targets within 5 °C. A lack of reported alerts cannot rule out a failed print.
+
+### Camera and model setup
+
+Camera sharing is off by default. To opt in, create `~/.printer-mcp/monitor.json` with only your paired aliases and restart the server. Replace these examples with your own devices. Remove an entry before reusing its alias for a different printer.
+
+```json
+{
+  "studio-1": {
+    "model": "Voron 2.4",
+    "stream": "http://192.168.1.42:8080/?action=stream",
+    "snapshot": "http://192.168.1.42:8080/?action=snapshot"
+  },
+  "workbench": { "stream": "bambu" }
+}
+```
+
+Each field is optional. Use `"bambu"` only with a compatible Bambu JPEG camera that presents the paired certificate. For other cameras use an MJPEG stream or JPEG still on a trusted private IPv4 address or 127.0.0.1. Use HTTP or HTTPS, no passwords, tokens or redirects. Keep frames below 512 KiB. The MCP server reads the camera and delivers frames through the host. The widget never connects to the LAN directly. Live preview samples the latest frame about every 750 ms, subject to host limits. The stream closes after six seconds without a viewer. If streaming fails, the card tries the snapshot endpoint.
+
+Non-stdio transports default to periodic stills and read-only operation. For remote bridges wrapping stdio, set `PRINTER_MCP_HOSTED=1` in the server environment. This forces periodic stills and disables controls. Provide a snapshot URL when possible. Otherwise the server takes one frame per refresh. Stdio cannot determine where a bridged viewer is located. An agent, host or AI provider may see job names and images, including the room around a printer. Use `printer_status` for a check without names of jobs or images. Neither monitor nor camera calls send usage metrics.
+
+**Optional camera watch.** Add `"watch": "http://127.0.0.1:9000/check"` to an alias only if you run a trusted local analyzer. Each full check posts one JPEG as `image/jpeg`. Return JSON such as `{"finding":"spaghetti"}` within two seconds. Allowed findings are `clear`, `spaghetti`, `filament_tangle` and `anomaly`. Watch failures are shown separately. No detector is bundled. Native printer warnings appear independently. Alerts never trigger commands.
+
+### Optional local controls
+
+Set `PRINTER_MCP_ALLOW_CONTROL=1` only for a trusted local MCP client, then restart the server. This enables controls for **all paired printers** with suitable firmware and permissions. Remove the variable and restart to restore read-only mode. The client must support form elicitation and App tool calls. A user must explicitly confirm each command in the client. Stop cancels the print and cannot be undone. Check the alias and job before confirming.
+
+Controls require a fresh, single-use monitor ticket and an identifiable active job. The server reads the job again after confirmation and refuses a changed job or regressed progress. Some printers identify jobs only by filename, so same-name restarts may be indistinguishable. The check and command are separate operations. If a command times out, verify on the printer before trying again. Never rely on the widget for emergency stops or unattended safety.
 
 ### Trust and privacy
 

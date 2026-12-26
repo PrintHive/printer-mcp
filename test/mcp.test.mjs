@@ -94,7 +94,9 @@ test("MCP tools expose aliases only, isolate failures and count live responses",
     );
     return r;
   };
-  assert.equal((await client.listTools()).tools.length, 6);
+  assert.ok(
+    (await client.listTools()).tools.some((t) => t.name === "printer_monitor"),
+  );
   assert.equal(
     JSON.parse((await call("list_printers")).content[0].text).printers.length,
     2,

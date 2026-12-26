@@ -1,3 +1,4 @@
+import { registerMonitor } from "./monitor.js";
 import { cloudPrinters, connectCloud } from "./cloud.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -272,5 +273,6 @@ export function createServer(
       }
     },
   );
+  registerMonitor(server, store);
   return server;
 }
