@@ -20,13 +20,23 @@ jobs:
         env:
           TEST_NATIVE: ${{ runner.os == 'Windows' && '1' || '0' }}
       - run: npm --prefix collector test
+      - name: Test an installed npm tarball over stdio
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$(node -p "require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'printer-pack-'))")"
+          npm pack --pack-destination "$dest"
+          npm install --prefix "$dest" --no-audit --no-fund "$dest"/*.tgz
+          TEST_PRINTER_CLI="$dest/node_modules/@printhive/printer-mcp/dist/cli.js" node --test test/tool-surface.test.mjs
   model:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - working-directory: spec
-        run: |
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: |
           curl -fsSL https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla.jar"
           echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla.jar" | sha256sum -c -
-          java -cp "$RUNNER_TEMP/tla.jar" tlc2.TLC -workers 2 Fleet
-          java -cp "$RUNNER_TEMP/tla.jar" tlc2.TLC -workers 2 Delegation
+          TLA2TOOLS_JAR="$RUNNER_TEMP/tla.jar" npm run verify:models

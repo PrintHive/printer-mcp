@@ -566,3 +566,83 @@ test("the initial tool releases the camera before a separate app client opens th
   assert.equal(next.structuredContent.startLive, false);
   assert.equal(open, 1);
 });
+
+test("monitor refresh during dispatch cannot authorize another command", async (t) => {
+  const started = Promise.withResolvers(),
+    finish = Promise.withResolvers();
+  const { call } = await setup(
+    t,
+    {
+      writes: true,
+      command: async () => {
+        started.resolve();
+        await finish.promise;
+      },
+    },
+    async () => ({ action: "accept", content: { confirm: true } }),
+  );
+  const ticket = (await call())._meta.ticket;
+  const control = call("monitor_control", { ticket, action: "pause" });
+  await started.promise;
+  try {
+    const raced = await call("monitor_refresh");
+    assert.equal(raced.structuredContent.canPause, false);
+    assert.equal(raced._meta?.ticket, undefined);
+  } finally {
+    finish.resolve();
+    await control;
+  }
+});
+
+test("a clock rollback invalidates an outstanding control ticket", async (t) => {
+  let commands = 0;
+  const { call } = await setup(
+    t,
+    {
+      writes: true,
+      command: async () => {
+        commands++;
+      },
+    },
+    async () => ({ action: "accept", content: { confirm: true } }),
+  );
+  const ticket = (await call())._meta.ticket;
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now - 10000);
+  const reply = await call("monitor_control", { ticket, action: "stop" });
+  assert.equal(commands, 0);
+  assert.ok(reply.isError);
+});
+
+test("a refresh that started before dispatch cannot mint a ticket after dispatch", async (t) => {
+  const start = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  let reads = 0;
+  const { call } = await setup(
+    t,
+    {
+      writes: true,
+      inspect: async () => {
+        if (++reads === 2) {
+          start.resolve();
+          await release.promise;
+        }
+        return moon();
+      },
+      command: async () => {},
+    },
+    async () => ({ action: "accept", content: { confirm: true } }),
+  );
+  const ticket = (await call())._meta.ticket;
+  const late = call("monitor_refresh");
+  await start.promise;
+  try {
+    assert.ok(
+      !(await call("monitor_control", { ticket, action: "pause" })).isError,
+    );
+  } finally {
+    release.resolve();
+  }
+  assert.equal((await late)._meta?.ticket, undefined);
+  assert.ok((await call())._meta.ticket);
+});

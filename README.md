@@ -40,6 +40,54 @@ These are protocol-level integrations tested against local emulators. Physical p
 - Run `node dist/cli.js discover` to listen for Bambu announcements, `list` to inspect endpoints or `remove studio-1` to forget a device and delete its local keyring record. Remove and pair again after credential, IP or certificate changes. A request already in flight may finish.
 - For an installed command, run `npm install -g .` from the built checkout and use `printer-mcp` in place of `node dist/cli.js`.
 
+### Choose where to slice
+
+Ask “Show my slicing options” to call `slice_options`. Pick a provider for each run. A saved key only indicates local setup. The server never switches providers on failure or forwards local model files to a service.
+
+| Choice | Source | Result |
+| --- | --- | --- |
+| Local (default) | Audited Bambu Studio project on this machine | `bambu_slice` writes a local sliced archive |
+| Print Hive CloudSlice | STL or 3MF already in your Print Hive library | `slice_submit` with `cloudslice` returns a request ID |
+| SliceLab (experimental) | Source ID from a running isolated Print Hive lab | `slice_submit` with `slicelab` returns a lab request ID. A stub executor may simulate completion. |
+
+**CloudSlice.** In your Print Hive account, create an organization API key with read and Library write (`models:write`) access. See [Print Hive MCP authentication](https://www.printhiv3d.com/docs/mcp). Run `node dist/cli.js slice-connect cloudslice` in your own terminal and enter it at the hidden prompt. This connection uses `https://api.printhiv3d.com/v1/mcp`. The existing Observer connection cannot create slices and retains its original permissions.
+
+**SliceLab.** Start your isolated lab separately with its MCP server on `http://127.0.0.1:13042/v1/mcp`. Run `node dist/cli.js slice-connect slicelab` with that lab's own temporary MCP key. Never enter a production key here. Use only lab fixtures. A loopback endpoint can still dispatch compute elsewhere depending on the lab configuration. Check the executor before submitting.
+
+The keys occupy separate OS keyring entries. Keep them out of prompts, environment variables and command arguments. Only connect trusted clients. Any client running this server as your OS user can use saved slicing access. Remove it with `node dist/cli.js slice-forget cloudslice` or `node dist/cli.js slice-forget slicelab` and revoke the corresponding key at its issuer. These options work without a local model directory or Bambu Studio installation.
+
+Try “Use CloudSlice to find bracket.3mf in my library. Show me compatible P1S profiles for PLA. Ask before using compute.” For the lab, specify SliceLab and a lab source ID instead.
+
+1. `slice_sources` lists recent CloudSlice library files, optionally filtered by model ID. Upload missing files in Print Hive first.
+2. Use a saved profile set or call `slice_profiles` for the selected provider and engine (`bambu_studio` or `orca_slicer`). Choose a printer first, then filter filament and process profiles by printer profile ID.
+3. Review the source, provider, engine, profiles and possible compute usage. Only after approval, call `slice_submit` with `confirm: true`. Confirmation is supplied by the MCP client. Enable client-side approval for this tool.
+4. Call `slice_status` with the same provider and request ID for progress, quality and the output file ID. If submission was interrupted, check recent requests with the source file ID before retrying. Inspect completed output in the provider. No slicing tool queues or starts a print.
+
+### Model preflight, AMS and local Bambu Studio slicing
+
+Ask “What is loaded in studio-1’s AMS?” with a paired Bambu printer. `ams_inventory` reads occupied standard four-tray units A1 through D4. `ams_plan` validates an explicit mapping using supplied inventory, material, requested RGB and optional required and remaining grams. A percentage alone cannot establish supply in grams.
+
+For model tools, create a dedicated folder for trusted projects. Add an `env` entry to the local printer-mcp server configuration, replacing the example path, and restart the client.
+
+```json
+{
+  "env": {
+    "PRINTER_MCP_MODEL_DIR": "/absolute/path/to/approved-models",
+    "PRINTER_MCP_ENABLE_SLICING": "1"
+  }
+}
+```
+
+Omit the second variable for inspection only. Anyone using this server can inspect supported files in that folder and, if enabled, run local slices. Keep downloads and unrelated files out of it. Model geometry stays local. Your AI client receives summaries including profile, dimensions, fingerprint and filament data.
+
+1. Ask “Audit bracket.3mf and explain the mesh and stability warnings.” `model_audit` checks binary or ASCII STL in millimeters and 3MF build geometry including nested components, units and transforms. It reports open edges, degeneracy, duplicates, winding, bed contact and steep overhangs. It estimates center of mass and tipping for a single uniform solid. Rectangular profile bed and exclusion checks use the whole project's bounding box. Review separate plates, modifiers, supports, collisions, wall thickness, strength and adhesion in Studio. These estimates cannot certify printability.
+2. Ask “Match bracket.3mf to studio-1’s loaded AMS trays.” `ams_project_plan` matches all configured project filaments, including potentially unused ones, to distinct loaded slots by exact material and RGB. Review the proposed assignment in Studio. No tool changes spools, edits the project, or programs a printer.
+3. Ask “Slice plate 1 of bracket.3mf locally and report time, grams and warnings.” `bambu_slice` requires a locally installed Bambu Studio, a trusted unsliced Studio project with a printer profile and the SHA-256 from the audit. It rechecks the same bytes, rejects project post-processing and topology defects, and slices one plate. For an exact stock single-nozzle Bambu profile (0.2, 0.4, 0.6 or 0.8 mm) with no declared machine overrides, it loads the matching installed machine preset, including startup and shutdown commands. Process and filament settings come from the project. Custom, multi-nozzle or unidentified machines keep their embedded settings and return a warning. If a matching stock preset cannot be loaded, slicing stops. After reviewing the project’s startup commands, use `machineProfile: "embedded"` to keep the project settings explicitly. The result is a fresh file under `slices/` in the configured folder. The result identifies the machine profile source. Slicer versions and startup routines can change estimates even when the model and layer count match. Inspect the result manually. Nothing is uploaded or printed.
+
+Set `PRINTER_MCP_BAMBU_STUDIO` to the absolute executable path for a nonstandard installation. The local CLI runs under your account in a temporary directory with a limited environment. It is not a sandbox. Only use projects you trust. The timeout is 150 seconds. Set the client's tool timeout higher for large jobs.
+
+Use a single filename without directories or links. Limits are 32 MiB per file, 512 ZIP entries, 64 MiB expanded and 200,000 triangles. For STL slicing, first choose the printer and filament profiles in Studio and save a project. Standard 3MF model paths are expected. Unsupported formats and missing geometry can prevent inspection.
+
 ## Inline Print Hive monitor
 
 Ask **“Use printer_monitor to show studio-1. How long is left and are there any warnings?”** In Claude or another host with MCP Apps and local server support, the card refreshes every 15 seconds while visible. Use Refresh for an immediate check. Clients without Apps get a text summary and, when configured, a single JPEG. The local server must be running and able to reach the paired printer. Cloud Observer accounts alone cannot open a LAN monitor.

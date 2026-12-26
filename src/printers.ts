@@ -2,6 +2,7 @@ import { connect as handshake } from "node:tls";
 import { X509Certificate } from "node:crypto";
 import { connect, ConnectionError, ConnectionRefused } from "@printhive/mqtt";
 import { Effect, Stream, Option, Schedule } from "effect";
+import { amsInventory } from "./ams-plan.js";
 import type { Printer } from "./store.js";
 
 export function inspectCertificate(host: string, port: number) {
@@ -121,7 +122,13 @@ export function readFailureMessage(error: unknown) {
   return "Check printer, pairing and credential store.";
 }
 
-async function bambu(p: Printer, password: string, action?: Action) {
+async function bambu(
+  p: Printer,
+  password: string,
+  operation: Action | "status" | "ams" = "status",
+) {
+  const action =
+    operation === "pause" || operation === "stop" ? operation : undefined;
   const sequence_id = action ? String(Date.now() % 2147483647) : "0";
   const pin = new X509Certificate(p.cert!);
   const program = Effect.gen(function* () {
@@ -161,6 +168,14 @@ async function bambu(p: Printer, password: string, action?: Action) {
               String(data.print.sequence_id) === sequence_id
             )
               return data;
+          } else if (operation === "ams") {
+            if (
+              (Array.isArray(data.print?.ams?.ams) &&
+                data.print?.ams?.ams_exist_bits != null &&
+                data.print?.ams?.tray_exist_bits != null) ||
+              data.print?.msg === 0
+            )
+              return data;
           } else if (typeof data.print?.gcode_state === "string") return data;
         } catch {}
       }),
@@ -181,6 +196,11 @@ async function bambu(p: Printer, password: string, action?: Action) {
         }),
       );
   return Effect.runPromise(request.pipe(Effect.timeout("10 seconds")));
+}
+export async function inspectAms(p: Printer, secret: string) {
+  if (p.kind !== "bambu") throw Error("AMS requires a paired Bambu printer.");
+  const report = await bambu(p, secret, "ams");
+  return amsInventory(report.print.ams);
 }
 async function snapshot(p: Printer, secret: string) {
   if (p.kind === "bambu") return bambu(p, secret);

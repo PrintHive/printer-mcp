@@ -5,6 +5,11 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Inventory, alias, address, kinds, manifest } from "./store.js";
 import { inspectCertificate, query } from "./printers.js";
+import {
+  remoteProvider,
+  saveSliceKey,
+  forgetSliceKey,
+} from "./slice-providers.js";
 import { createServer } from "./server.js";
 import { configure } from "./metrics.js";
 
@@ -120,6 +125,10 @@ async function add() {
       "For a shared PrintHive dashboard, run printer-mcp migrate to review setup.",
     );
 }
+function fail(message: string) {
+  console.error(message);
+  process.exitCode = 1;
+}
 async function main() {
   const [, , command = "serve", arg] = process.argv;
   if (command === "serve")
@@ -141,6 +150,35 @@ async function main() {
     );
   const printers = inventory.list();
   switch (command) {
+    case "slice-connect":
+    case "slice-forget": {
+      const provider = remoteProvider.safeParse(arg);
+      if (!provider.success || process.argv.length !== 4)
+        return fail(
+          "Usage: printer-mcp " +
+            command +
+            " cloudslice|slicelab. Never pass a key on the command line.",
+        );
+      if (command === "slice-forget") {
+        forgetSliceKey(provider.data);
+        return console.log(
+          "Local slicing key removed. Revoke the key separately at its issuer.",
+        );
+      }
+      const key = await password({
+        message:
+          provider.data === "cloudslice"
+            ? "Print Hive API key for api.printhiv3d.com (read + models:write)"
+            : "Experimental SliceLab only, 127.0.0.1:13042. Enter the lab key, never a Print Hive API key",
+        mask: "*",
+      });
+      saveSliceKey(provider.data, key);
+      return console.log(
+        "Saved " +
+          provider.data +
+          " key in the OS keyring. Check profiles to verify access.",
+      );
+    }
     case "connect": {
       if (cloudEntry().getPassword())
         return console.log(
@@ -244,7 +282,7 @@ async function main() {
     }
     default:
       console.log(
-        "printer-mcp [serve | config | connect | forget-cloud | discover | add | list | remove NAME | migrate [NEW_FILE] | metrics on|off | help]",
+        "printer-mcp [serve | config | connect | forget-cloud | slice-connect PROVIDER | slice-forget PROVIDER | discover | add | list | remove NAME | migrate [NEW_FILE] | metrics on|off | help]",
       );
       if (!["--help", "help", "-h"].includes(command)) process.exitCode = 1;
   }

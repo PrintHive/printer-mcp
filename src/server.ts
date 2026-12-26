@@ -1,3 +1,5 @@
+import { registerSliceProviders } from "./slice-providers.js";
+import { registerPreflight } from "./preflight.js";
 import { registerMonitor } from "./monitor.js";
 import { cloudPrinters, connectCloud } from "./cloud.js";
 import { randomUUID } from "node:crypto";
@@ -274,5 +276,7 @@ export function createServer(
     },
   );
   registerMonitor(server, store);
+  registerPreflight(server, store);
+  registerSliceProviders(server);
   return server;
 }
