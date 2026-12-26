@@ -61,6 +61,7 @@ try {
     "Delegation",
     "Monitor",
     "Assignment",
+    "Discovery",
     "Slicing",
   ]) {
     for (const ext of ["cfg", "tla"]) {
@@ -70,6 +71,17 @@ try {
     const states = check(name + ".tla");
     if (jar)
       assert.equal(check(name, true), states, name + " state counts differ");
+  }
+  const discovery = readFileSync("spec/Discovery.tla", "utf8");
+  for (const [guard, invariant] of [
+    ["preview = i", "Permission"],
+    ["used = 0", "SingleCommit"],
+  ]) {
+    const mutant = discovery
+      .replaceAll("/\\ " + guard + "\n", "/\\ TRUE\n")
+      .replace("/\\ " + guard + " /\\ used = 0", "/\\ TRUE /\\ used = 0");
+    writeFileSync(join(dir, "spec/Discovery.tla"), mutant);
+    check("Discovery.tla", false, invariant);
   }
   const model = "Policy.tla.ts";
   writeFileSync(join(dir, "spec", model), readFileSync("spec/" + model));

@@ -183,3 +183,28 @@ java -cp /path/to/tla2tools.jar tlc2.TLC -workers 2 Delegation
 Tests use OpenSSL for temporary TLS fixtures. Set `TEST_NATIVE=1` to create, read and remove a random test credential in a separate namespace. CI pins TLC 1.7.4 by SHA-256. The two-device TLA+ model checks binding, consent, daily attempt limits and disjoint pending/completed reads. It abstracts fresh identity allocation, an atomic daily claim and credential lookup. It does not prove the TypeScript, TLS implementation, operating system or hardware correct.
 
 Public MIT components include [mqtt](https://github.com/PrintHive/mqtt), [lanscout](https://github.com/PrintHive/lanscout) and [bambu-models](https://github.com/PrintHive/bambu-models). Keep the production app, accounts and private workspace packages out of this dependency tree. See [release notes](RELEASE.md) for remaining verification.
+
+### Filament discovery preview
+
+For local stdio search, supply a Print Hive read-scoped API key through
+`PRINTHIVE_FILAMENT_API_KEY` in the server environment. Keep the key out of
+chat. The optional `find_filament` tool sends product terms to Print Hive's
+`GET /v1/filaments/search`. It filters the first 50 results in catalog order.
+A partial page search can miss matches. Requested HEX is shown for comparison
+only. Finish, weight, compatibility and offers may be unknown. The tool does
+not assign inventory, edit printer settings or move filament.
+
+For an offline example run `npm ci && npm run build`, then configure the MCP
+client to launch `node /absolute/path/to/dist/discovery-demo.js`. This separate
+server uses invented products and has no printer connection. Add the argument
+`--allow-simulated-assignment` to enable a process-local inventory simulation.
+Ask “Find a 1 kg matte purple PLA close to #663399 and assign it to my printer's
+AMS slot A2.” Select Demo Iris and preview the fixture spool assignment. Confirm
+only after reviewing the preview, then read A2. Restart to reset the fixture.
+
+For a local filtering check download at least 100 swatches from the
+[FilamentColors.xyz API](https://filamentcolors.xyz/api/swatch/) (pages 1–8,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Run
+`node scripts/evaluate-discovery.mjs pages/*.json`. The script projects
+swatch records into catalog fields and searches by their own attributes.
+It measures self-retrieval, not independent color quality or live seller stock.

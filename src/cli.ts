@@ -10,6 +10,7 @@ import {
   saveSliceKey,
   forgetSliceKey,
 } from "./slice-providers.js";
+import { catalog, registerDiscovery } from "./discovery.js";
 import { createServer } from "./server.js";
 import { configure } from "./metrics.js";
 
@@ -131,8 +132,13 @@ function fail(message: string) {
 }
 async function main() {
   const [, , command = "serve", arg] = process.argv;
-  if (command === "serve")
-    return createServer(inventory).connect(new StdioServerTransport());
+  if (command === "serve") {
+    const server = createServer(inventory);
+    const key = process.env.PRINTHIVE_FILAMENT_API_KEY;
+    if (key && process.env.PRINTER_MCP_HOSTED !== "1")
+      registerDiscovery(server, catalog(key));
+    return server.connect(new StdioServerTransport());
+  }
   if (command === "config")
     return console.log(
       JSON.stringify(
