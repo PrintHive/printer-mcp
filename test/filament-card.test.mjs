@@ -82,11 +82,11 @@ async function setup(t, { providers = {}, intercept, simulate = true } = {}) {
   };
   return { app, doc, $, button, change, calls, told, links };
 }
-test("the card leads with the best match and selects nothing by itself", async (t) => {
+test("the card leads with a catalog option and selects nothing by itself", async (t) => {
   const { $, calls, button, links } = await setup(t);
   assert.match(
     $("request").textContent,
-    /Matte PLA · 1 kg · near #663399 → studio-1 \/ A2/,
+    /Matte PLA · 1 kg · target #663399 → studio-1 \/ A2/,
   );
   assert.match(
     $("lead").textContent,

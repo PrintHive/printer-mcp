@@ -224,7 +224,7 @@ unauthenticated counts and cannot establish purchases or unique users.
 For the interactive MCP Apps prototype launch `node /absolute/path/to/dist/filament/cli.js`.
 This is a separate sample scenario with Tessel Royal Violet and an occupied
 A2 on studio-1. Set `FILAMENT_DISCOVERY_SIMULATE=1` to preview a metadata
-change and confirm through a client supporting form elicitation. The card
+change and confirm through the client form or the explicit sample-only checkbox. The card
 changes only its session copy. It leaves observed PETG and inventory intact.
 All products, illustrations, fit checks, stock and prices are simulated.
 Compare the swatches visually. The options are in catalog order within fit

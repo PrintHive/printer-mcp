@@ -296,3 +296,23 @@ test("stdio server is read-only unless simulation is enabled", async (t) => {
     }),
   );
 });
+test("sample-only inline confirmation is explicit, single-use and unavailable when hosted", async (t) => {
+  const { preview, call, simulate } = await setup(t, {
+    sampleConfirmation: true,
+  });
+  const first = await preview();
+  assert.equal(first.structuredContent.inlineConfirmation, true);
+  assert.ok((await simulate(first._meta.ticket)).isError);
+  const next = await preview();
+  const confirm = () =>
+    call("discovery_simulate", {
+      ticket: next._meta.ticket,
+      confirmSample: true,
+    });
+  assert.ok(!(await confirm()).isError);
+  assert.ok((await confirm()).isError);
+  const read = (await preview()).structuredContent;
+  assert.notDeepEqual(read.metadata, first.structuredContent.metadata);
+  const hosted = await setup(t, { sampleConfirmation: true, hosted: true });
+  assert.equal((await hosted.preview()).structuredContent.canSimulate, false);
+});

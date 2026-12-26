@@ -286,7 +286,7 @@ export function mount(app, doc) {
             },
             ...line("Filament", (c) => c.brand + " " + c.color.name),
             ...line("Target and filament", (c) => pair(c)),
-            ...line("Color difference", (c) => c.color.hex),
+            ...line("Swatch", (c) => c.color.hex),
             ...line("Finish", (c) => finishes[c.finish] ?? "Not listed"),
             ...line("Size", (c) => weight(c.netWeightGrams)),
             ...line("Price", price),
@@ -396,6 +396,25 @@ export function mount(app, doc) {
           [...plan.blockers, ...plan.warnings].join("\n"),
         ),
       );
+      if (plan.canSimulate && plan.inlineConfirmation && !done) {
+        nodes.push(
+          el(
+            "label",
+            {},
+            el("input", {
+              type: "checkbox",
+              id: "confirm-sample",
+              disabled: busy,
+              onchange: (e) => {
+                $("simulate").disabled = !e.target.checked;
+              },
+            }),
+            " Confirm simulated metadata for " +
+              plan.slot +
+              " only. Inventory and loaded material stay unchanged.",
+          ),
+        );
+      }
       if (plan.canSimulate)
         nodes.push(
           el(
@@ -404,7 +423,7 @@ export function mount(app, doc) {
               type: "button",
               id: "simulate",
               className: "primary",
-              disabled: busy || done,
+              disabled: busy || done || plan.inlineConfirmation,
               onclick: simulate,
             },
             done
@@ -522,7 +541,7 @@ export function mount(app, doc) {
             .join(" "),
           q.netWeightGrams && weight(q.netWeightGrams),
           q.brand,
-          "near " + q.hex.toUpperCase(),
+          "target " + q.hex.toUpperCase(),
           q.maxPrice && "up to " + money(q.maxPrice * 100, q.currency),
         ]
           .filter(Boolean)
@@ -643,6 +662,8 @@ export function mount(app, doc) {
   }
   async function simulate() {
     if (busy || !plan) return;
+    const inline = plan.inlineConfirmation;
+    if (inline && !$("confirm-sample")?.checked) return;
     busy = true;
     for (const f of $("refine").elements) f.disabled = true;
     const seen = plan.revision;
@@ -653,10 +674,17 @@ export function mount(app, doc) {
       if (plan?.revision !== seen || !ticket)
         message = "The slot or filament changed. Check the preview again.";
       else {
-        report("Confirm the simulation in your MCP client.");
+        report(
+          inline
+            ? "Updating sample metadata…"
+            : "Confirm the simulation in your MCP client.",
+        );
         const used = ticket;
         ticket = undefined;
-        const result = await call("simulate", { ticket: used });
+        const result = await call("simulate", {
+          ticket: used,
+          ...(inline ? { confirmSample: true } : {}),
+        });
         message = result.content?.[0]?.text;
         if (!result.isError) void tell(message);
       }

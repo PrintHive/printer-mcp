@@ -7,5 +7,7 @@ const server = new McpServer({
   name: "filament-discovery-app",
   version: "0.1.0",
 });
-registerFilamentDiscovery(server, sampleProviders());
+registerFilamentDiscovery(server, sampleProviders(), {
+  sampleConfirmation: true,
+});
 await server.connect(new StdioServerTransport());
