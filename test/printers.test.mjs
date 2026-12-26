@@ -7,8 +7,16 @@ import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { Effect, Stream } from "effect";
+import { ConnectionError } from "@printhive/mqtt";
 import { serve } from "@printhive/mqtt/server";
-import { inspectCertificate, query, normalize } from "../dist/printers.js";
+import {
+  inspectCertificate,
+  transientReadFailure,
+  readFailureMessage,
+  query,
+  normalize,
+  control,
+} from "../dist/printers.js";
 
 test("Bambu TLS enrollment, authenticated request and response", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "mqtt-"));
@@ -40,15 +48,24 @@ test("Bambu TLS enrollment, authenticated request and response", async (t) => {
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
+        let attempts = 0,
+          refusal = 3;
         const broker = yield* serve({
           tls,
-          authenticate: (c) =>
-            Effect.succeed(
+          authenticate: (c) => {
+            attempts++;
+            if (refusal) {
+              const code = refusal;
+              refusal = 0;
+              return Effect.succeed(code);
+            }
+            return Effect.succeed(
               c.username === "bblp" &&
                 Buffer.from(c.password).toString() === "example"
                 ? 0
                 : 5,
-            ),
+            );
+          },
         });
         yield* broker.sessions.pipe(
           Stream.runForEach((s) =>
@@ -56,11 +73,19 @@ test("Bambu TLS enrollment, authenticated request and response", async (t) => {
               Stream.runForEach((packet) => {
                 if (packet._tag !== "Publish") return Effect.void;
                 assert.equal(packet.topic, "device/" + serial + "/request");
-                assert.equal(
-                  JSON.parse(Buffer.from(packet.payload).toString()).pushing
-                    .command,
-                  "pushall",
+                const request = JSON.parse(
+                  Buffer.from(packet.payload).toString(),
                 );
+                if (request.print) {
+                  assert.ok(["pause", "stop"].includes(request.print.command));
+                  return s.publish(
+                    "device/" + serial + "/report",
+                    JSON.stringify({
+                      print: { ...request.print, result: "success" },
+                    }),
+                  );
+                }
+                assert.equal(request.pushing.command, "pushall");
                 return s.publish(
                   "device/" + serial + "/report",
                   JSON.stringify({
@@ -82,8 +107,23 @@ test("Bambu TLS enrollment, authenticated request and response", async (t) => {
         );
         const p = { kind: "bambu", serial, host, port, cert: cert.toString() };
         const data = yield* Effect.promise(() => query(p, "example"));
+        assert.equal(attempts, 2, "read retries one temporary broker refusal");
         assert.equal(data.state, "running");
         assert.equal(data.progressPercent, 31);
+        refusal = 5;
+        yield* Effect.promise(() =>
+          assert.rejects(query(p, "example"), { returnCode: 5 }),
+        );
+        assert.equal(attempts, 3, "auth failures do not retry");
+        refusal = 3;
+        yield* Effect.promise(() =>
+          assert.rejects(control(p, "example", "stop", data), {
+            returnCode: 3,
+          }),
+        );
+        assert.equal(attempts, 4, "a control never retries");
+        for (const action of ["pause", "stop"])
+          yield* Effect.promise(() => control(p, "example", action, data));
       }),
     ),
   );
@@ -121,5 +161,20 @@ test("HTTP adapters use fixed routes and never follow redirects", async (t) => {
   assert.equal(
     normalize("octoprint", { state: "arbitrary device text" }).state,
     "unknown",
+  );
+});
+
+test("first LAN connection diagnostics are sanitized and certificate failures are permanent", () => {
+  const network = new ConnectionError({
+    message: "connect EHOSTUNREACH 192.168.0.77:8883",
+  });
+  assert.ok(transientReadFailure(network));
+  assert.match(readFailureMessage(network), /Local Network/);
+  assert.doesNotMatch(readFailureMessage(network), /192\.168/);
+  assert.equal(
+    transientReadFailure(
+      new ConnectionError({ message: "Unpaired certificate" }),
+    ),
+    false,
   );
 });

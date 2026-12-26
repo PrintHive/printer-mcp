@@ -16,7 +16,7 @@
     "ACCOUNT-HANDOFF.md"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node ui/build.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "start": "node dist/cli.js",
     "prepack": "npm run build",
@@ -33,11 +33,17 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fontsource/archivo-black": "^6.0.0",
+    "@fontsource/jetbrains-mono": "^6.0.0",
+    "@fontsource/space-grotesk": "^6.0.0",
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
     "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
     "prettier": "^3.10.3",
     "typescript": "^7.1.2"
   },
-  "description": "Local read-only MCP server for Bambu Lab, Moonraker, OctoPrint and PrusaLink printers",
+  "description": "Local printer MCP with an inline Print Hive monitor and optional confirmed controls",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/PrintHive/printer-mcp.git"

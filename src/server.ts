@@ -1,10 +1,11 @@
+import { registerMonitor } from "./monitor.js";
 import { cloudPrinters, connectCloud } from "./cloud.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { modelBySerial } from "@printhive/bambu-models";
 import { alias, Inventory, type Printer } from "./store.js";
-import { query } from "./printers.js";
+import { query, readFailureMessage } from "./printers.js";
 import { report } from "./metrics.js";
 
 const reply = (data: object, isError = false) => ({
@@ -31,11 +32,11 @@ export function createServer(
         connected: true,
         ...(await read(p, store.secret(p))),
       };
-    } catch {
+    } catch (error) {
       return {
         name: p.name,
         connected: false,
-        error: "Check printer, pairing and credential store.",
+        error: readFailureMessage(error),
       };
     }
   };
@@ -272,5 +273,6 @@ export function createServer(
       }
     },
   );
+  registerMonitor(server, store);
   return server;
 }
