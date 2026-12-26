@@ -1,7 +1,7 @@
 import { connect as handshake } from "node:tls";
 import { X509Certificate } from "node:crypto";
-import { connect } from "@printhive/mqtt";
-import { Effect, Stream, Option } from "effect";
+import { connect, ConnectionError, ConnectionRefused } from "@printhive/mqtt";
+import { Effect, Stream, Option, Schedule } from "effect";
 import type { Printer } from "./store.js";
 
 export function inspectCertificate(host: string, port: number) {
@@ -101,6 +101,26 @@ export function normalize(kind: Printer["kind"], data: any) {
   }
 }
 export type Action = "pause" | "stop";
+// macOS may refuse the first LAN socket while its permission prompt is open.
+// The MQTT client preserves socket error codes in the message only.
+export function transientReadFailure(error: unknown) {
+  if (error instanceof ConnectionRefused) return error.returnCode === 3;
+  return (
+    error instanceof ConnectionError &&
+    /\b(EHOSTUNREACH|ENETUNREACH|EHOSTDOWN|ECONNRESET|ETIMEDOUT)\b|^timed out connecting$|^the connection closed$|^Client network socket disconnected before secure TLS connection was established$/.test(
+      error.message,
+    )
+  );
+}
+
+export function readFailureMessage(error: unknown) {
+  if (transientReadFailure(error))
+    return "Printer unreachable. Check the LAN connection and allow Local Network access for the MCP host or Node in macOS Privacy & Security, then refresh.";
+  if (error instanceof ConnectionRefused && [4, 5].includes(error.returnCode))
+    return "Printer rejected authentication. Verify the LAN access code and pairing.";
+  return "Check printer, pairing and credential store.";
+}
+
 async function bambu(p: Printer, password: string, action?: Action) {
   const sequence_id = action ? String(Date.now() % 2147483647) : "0";
   const pin = new X509Certificate(p.cert!);
@@ -149,9 +169,18 @@ async function bambu(p: Printer, password: string, action?: Action) {
     );
     return Option.getOrThrow(first);
   });
-  return Effect.runPromise(
-    Effect.scoped(program).pipe(Effect.timeout("10 seconds")),
-  );
+  const attempt = Effect.scoped(program);
+  // Release the previous socket before retrying. Never replay a print command.
+  const request = action
+    ? attempt
+    : attempt.pipe(
+        Effect.retry({
+          times: 1,
+          schedule: Schedule.spaced("3 seconds"),
+          while: transientReadFailure,
+        }),
+      );
+  return Effect.runPromise(request.pipe(Effect.timeout("10 seconds")));
 }
 async function snapshot(p: Printer, secret: string) {
   if (p.kind === "bambu") return bambu(p, secret);

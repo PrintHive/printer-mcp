@@ -408,6 +408,20 @@ test("packaged App initializes over the MCP Apps bridge and refreshes through th
   assert.equal(el("eta").textContent, "Print complete");
   assert.equal(el("remaining").textContent, "Layer 62 of 62");
   assert.equal(el("bar").hidden, true);
+  outbound.length = 0;
+  await update({ camera: "still", frameAt: w.Date.now(), startLive: true });
+  const frameRequest = await take("tools/call");
+  assert.equal(frameRequest.params.name, "monitor_frame");
+  send({
+    id: frameRequest.id,
+    result: {
+      content: [{ type: "image", mimeType: "image/jpeg", data: "/9j/2Q==" }],
+      structuredContent: { mode: "live", at: w.Date.now() },
+    },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(el("photo").hidden, false);
+  assert.match(el("mode").textContent, /live frames/);
   send({ id: 91, method: "ui/resource-teardown", params: {} });
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(!timers.has(15000) && !timers.has(750));
@@ -521,4 +535,34 @@ test("Bambu completion clears advancement, ETA and controls even if the final la
   assert.match(result.content[0].text, /Layer 62 of 62/);
   assert.equal(result.structuredContent.canStop, false);
   assert.equal(result.structuredContent.canPause, false);
+});
+
+test("the initial tool releases the camera before a separate app client opens the stream", async (t) => {
+  let open = 0;
+  const url = await http(t, (_, res) => {
+    if (open) {
+      res.writeHead(409);
+      res.end();
+      return;
+    }
+    open++;
+    res.once("close", () => open--);
+    res.write(Buffer.from([255, 216, 1, 255, 217]));
+  });
+  const config = { studio: { stream: url } };
+  const model = await setup(t, { config });
+  const app = await setup(t, { config });
+  const result = await model.call();
+  assert.equal(result.structuredContent.camera, "still");
+  assert.equal(result.structuredContent.startLive, true);
+  assert.equal(result.content[1].type, "image");
+  for (let i = 0; i < 25 && open; i++)
+    await new Promise((r) => setTimeout(r, 10));
+  assert.equal(open, 0);
+  const frame = await app.call("monitor_frame");
+  assert.equal(frame.structuredContent.mode, "live");
+  const next = await app.call("monitor_refresh");
+  assert.equal(next.structuredContent.camera, "live");
+  assert.equal(next.structuredContent.startLive, false);
+  assert.equal(open, 1);
 });

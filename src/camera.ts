@@ -114,9 +114,9 @@ export class Cameras {
     p: Printer,
     password: string,
     c: Options,
-    hosted: boolean,
+    stillOnly: boolean,
   ): Promise<Image | undefined> {
-    if (c.stream && !hosted) {
+    if (c.stream && !stillOnly) {
       let s = this.sessions.get(p.id);
       if (!s) {
         const stop = new AbortController();

@@ -6,7 +6,12 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { alias, type Inventory, type Printer } from "./store.js";
 import { Cameras, configuration, watch, type Image } from "./camera.js";
-import { inspectPrint, control, type Reading } from "./printers.js";
+import {
+  inspectPrint,
+  control,
+  readFailureMessage,
+  type Reading,
+} from "./printers.js";
 
 const uri = "ui://printhive/monitor.html";
 const mimeType = "text/html;profile=mcp-app";
@@ -70,9 +75,9 @@ export function registerMonitor(
     onClose?.();
   };
   const find = (name: string) => store.list().find((p) => p.name === name);
-  const capture = async (p: Printer, secret: string) =>
+  const capture = async (p: Printer, secret: string, stillOnly = remote()) =>
     cameras
-      .get(p, secret, config[p.name] ?? {}, remote())
+      .get(p, secret, config[p.name] ?? {}, stillOnly)
       .catch(() => undefined);
   server.registerResource(
     "Print Hive monitor",
@@ -97,15 +102,18 @@ export function registerMonitor(
       ],
     }),
   );
-  async function monitor(name: string) {
+  async function monitor(name: string, initial = false) {
     try {
       const p = find(name);
       if (!p) return error("Unknown alias. Use list_printers.");
       const secret = store.secret(p);
       const cfg = config[name];
+      // Claude can run the model tool and the App in separate processes.
+      // Release the preview socket so only the visible App holds a stream.
+      const startLive = initial && !remote() && !!cfg?.stream;
       const [{ reading, at }, frame] = await Promise.all([
         inspect(p, secret).then((reading) => ({ reading, at: Date.now() })),
-        capture(p, secret),
+        capture(p, secret, initial || remote()),
       ]);
       const { identity, elapsed, prusaId, ...r } = reading;
       const known = p.serial && modelBySerial(p.serial);
@@ -174,6 +182,7 @@ export function registerMonitor(
         connected,
         health,
         camera,
+        startLive,
         note,
         eta,
         frameAt: frame?.at,
@@ -209,10 +218,8 @@ export function registerMonitor(
         structuredContent: data,
         _meta: { ticket },
       };
-    } catch {
-      return error(
-        "Monitor unavailable. Check printer, pairing and credential store.",
-      );
+    } catch (cause) {
+      return error("Monitor unavailable. " + readFailureMessage(cause));
     }
   }
   server.registerTool(
@@ -224,7 +231,7 @@ export function registerMonitor(
       annotations: readOnly,
       _meta: { ui: { resourceUri: uri }, "ui/resourceUri": uri },
     },
-    ({ name }) => monitor(name),
+    ({ name }) => monitor(name, true),
   );
   server.registerTool(
     "monitor_refresh",

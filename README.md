@@ -20,6 +20,8 @@ node dist/cli.js config
 3. Merge the JSON printed by `config` into a client that accepts `mcpServers`, then restart the client. For clients with separate fields, copy the command and arguments. Re-run `config` if you move the checkout or change Node installations.
 4. Ask “Check the fleet and list any printers that did not respond.” No sample data is returned for unreachable printers.
 
+On macOS, allow Local Network access when prompted on the first check. If the prompt outlasts the check, grant access in System Settings → Privacy & Security → Local Network for the app or Node, then refresh. Bambu status reads retry a temporary connection failure once after three seconds within the original ten-second deadline. Certificate and authentication failures and print commands are never retried.
+
 | Choose | Device or firmware | Default | Status source |
 | --- | --- | --- | --- |
 | bambu | Bambu Lab with local MQTT enabled | TLS 8883 | LAN access code and status snapshot |
@@ -66,7 +68,7 @@ Camera sharing is off by default. To opt in, create `~/.printer-mcp/monitor.json
 }
 ```
 
-Each field is optional. Use `"bambu"` only with a compatible Bambu JPEG camera that presents the paired certificate. For other cameras use an MJPEG stream or JPEG still on a trusted private IPv4 address or 127.0.0.1. Use HTTP or HTTPS, no passwords, tokens or redirects. Keep frames below 512 KiB. The MCP server reads the camera and delivers frames through the host. The widget never connects to the LAN directly. Live preview samples the latest frame about every 750 ms, subject to host limits. The stream closes after six seconds without a viewer. If streaming fails, the card tries the snapshot endpoint.
+Each field is optional. Use `"bambu"` only with a compatible Bambu JPEG camera that presents the paired certificate. For other cameras use an MJPEG stream or JPEG still on a trusted private IPv4 address or 127.0.0.1. Use HTTP or HTTPS, no passwords, tokens or redirects. Keep frames below 512 KiB. The first tool call returns a still and releases the camera. The visible card opens the live stream through the MCP server so that separate host processes do not compete for one camera connection. The widget never connects to the LAN directly. Live preview samples the latest frame about every 750 ms, subject to host limits. The stream closes after six seconds without a viewer. If streaming fails, the card tries the snapshot endpoint.
 
 Non-stdio transports default to periodic stills and read-only operation. For remote bridges wrapping stdio, set `PRINTER_MCP_HOSTED=1` in the server environment. This forces periodic stills and disables controls. Provide a snapshot URL when possible. Otherwise the server takes one frame per refresh. Stdio cannot determine where a bridged viewer is located. An agent, host or AI provider may see job names and images, including the room around a printer. Use `printer_status` for a check without names of jobs or images. Neither monitor nor camera calls send usage metrics.
 

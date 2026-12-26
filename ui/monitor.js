@@ -161,6 +161,7 @@ export function mount(app, doc) {
     $("stop").hidden = !d.canStop || !ticket;
     $("refresh").disabled = busy;
     tick();
+    if (d.startLive) void frame(true);
   }
   const call = (tool, args = {}) =>
     app.callServerTool({
@@ -195,15 +196,19 @@ export function mount(app, doc) {
       tick();
     }
   }
-  async function frame() {
-    if (!stream || closed || busy || frameBusy || doc.hidden) return;
+  async function frame(starting = false) {
+    if ((!stream && !starting) || closed || busy || frameBusy || doc.hidden)
+      return;
+    const initial = data;
     frameBusy = true;
     try {
       const r = await call("frame");
-      if (!closed && !busy && stream)
-        photo(r, r.structuredContent?.at, r.structuredContent?.mode);
+      if (closed || busy || (starting ? data !== initial : !stream)) return;
+      if (starting && r.isError) return;
+      photo(r, r.structuredContent?.at, r.structuredContent?.mode);
+      if (stream) text("mode", "Local camera · live frames");
     } catch {
-      clearPhoto();
+      if (!starting) clearPhoto();
     } finally {
       frameBusy = false;
     }
