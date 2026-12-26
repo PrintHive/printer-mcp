@@ -129,3 +129,17 @@ test("rejects partial inventory, absent presence bits and duplicate trays", asyn
   }
   await assert.rejects(inspectAms({ kind: "moonraker" }, ""), /Bambu/);
 });
+
+test("wide presence masks and nonstandard units preserve standard trays", () => {
+  const expected = amsInventory(raw);
+  for (const change of [
+    { tray_exist_bits: "20000000a1" },
+    { tray_exist_bits: "80000000000000a1", ams_exist_bits: "8000000000000003" },
+    { ams: [...raw.ams.slice(0, 2), { id: 128 }] },
+  ])
+    assert.deepEqual(amsInventory({ ...raw, ...change }), expected);
+  assert.equal(
+    amsInventory({ ...raw, ams: [{ id: 0 }, raw.ams[0]] }).available,
+    false,
+  );
+});
