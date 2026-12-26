@@ -142,3 +142,53 @@ test("outages, oversized pages, redirects and request storms fail closed", async
   now = 60000;
   await search(query);
 });
+test("search sends finish, retains translucent and subtype evidence, and isolates malformed rows", async () => {
+  const result = await catalog("fixture", async (url) => {
+    assert.equal(url.searchParams.get("q"), "PLA matte purple");
+    return Response.json({
+      total: 3,
+      hasMore: false,
+      matchMode: "strict",
+      originalQuery: null,
+      filaments: [
+        {
+          ...row,
+          id: "x",
+          category: "filament",
+          acceptedByCreate: true,
+          material_type: "PLA Matte",
+          color: "#66339980",
+          organization_id: "private",
+        },
+        { ...row, filamentId: "plus", material_type: "PLA+" },
+        { ...row, colorName: "x".repeat(101) },
+      ],
+    });
+  })(query);
+  assert.equal(result.skipped, 1);
+  const products = candidates(result.filaments, query);
+  assert.equal(products.length, 2);
+  assert.deepEqual(products[0].swatches, ["#66339980"]);
+  assert.equal(products[0].scope, "organization");
+});
+test("only local stdio with explicit opt-in adds the live read tool", async (t) => {
+  for (const [key, hosted, visible] of [
+    ["", "0", false],
+    ["fixture", "1", false],
+    ["fixture", "0", true],
+  ]) {
+    const client = new Client({ name: "surface", version: "1" });
+    t.after(() => client.close());
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["dist/cli.js", "serve", ...(key ? ["--filaments"] : [])],
+        env: { PRINTER_MCP_HOSTED: hosted },
+      }),
+    );
+    assert.equal(
+      (await client.listTools()).tools.some((t) => t.name === "find_filament"),
+      visible,
+    );
+  }
+});

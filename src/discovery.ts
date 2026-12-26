@@ -7,8 +7,9 @@ const term = z
   .trim()
   .min(1)
   .max(48)
-  .regex(/^[\p{L}\d][\p{L}\d .+_-]*$/u);
+  .regex(/^[\p{L}\d][\p{L}\d .+_-]*(?:\/[\p{L}\d]+)?$/u);
 const hex = z.string().regex(/^#[a-f\d]{6}$/i);
+const swatch = z.string().regex(/^#[a-f\d]{6}([a-f\d]{2})?$/i);
 const request = z.strictObject({
   material: term,
   brand: term.optional(),
@@ -20,6 +21,7 @@ const request = z.strictObject({
 });
 type Query = z.infer<typeof request>;
 const row = z.object({
+  organization_id: z.string().nullable().optional(),
   filamentId: z.string().min(1).max(100),
   name: z.string().max(200),
   brand: z.string().max(100).nullable(),
@@ -30,10 +32,17 @@ const row = z.object({
   sku: z.string().nullable().optional(),
   diameter: z.number().nullable(),
 });
-const page = z.object({
-  filaments: z.array(row).max(50),
-  hasMore: z.boolean(),
-});
+const page = z
+  .object({
+    filaments: z.array(row.nullable().catch(null)).max(50),
+    matchMode: z.enum(["strict", "broadened"]).default("strict"),
+    hasMore: z.boolean(),
+  })
+  .transform((data) => ({
+    ...data,
+    filaments: data.filaments.filter((v) => v !== null),
+    skipped: data.filaments.filter((v) => v === null).length,
+  }));
 type Variant = z.infer<typeof row> & { grams?: number; finish?: string };
 const demo: Variant[] = ["#704698", "#59387C"].map((color, i) => ({
   filamentId: "demo-" + i,
@@ -48,6 +57,7 @@ const demo: Variant[] = ["#704698", "#59387C"].map((color, i) => ({
   grams: 1000,
   finish: "matte",
 }));
+class CatalogAccessError extends Error {}
 async function boundedJson(response: Response) {
   if (
     !response.ok ||
@@ -55,6 +65,8 @@ async function boundedJson(response: Response) {
     !response.body
   ) {
     await response.body?.cancel();
+    if (response.status === 401 || response.status === 403)
+      throw new CatalogAccessError();
     throw Error("Catalog unavailable");
   }
   const reader = response.body.getReader();
@@ -74,7 +86,11 @@ async function boundedJson(response: Response) {
     await reader.cancel();
   }
 }
-export function catalog(key: string, send = fetch, now = Date.now) {
+export function catalog(
+  key: string | (() => string | null | undefined),
+  send = fetch,
+  now = Date.now,
+) {
   const pending = new Map<string, Promise<z.infer<typeof page>>>();
   let starts: number[] = [];
   return (q: Query) => {
@@ -82,7 +98,7 @@ export function catalog(key: string, send = fetch, now = Date.now) {
     url.searchParams.set(
       "q",
       q.sku ??
-        [q.brand, q.material, q.colorName]
+        [q.material, q.finish, q.colorName, q.brand]
           .filter(Boolean)
           .join(" ")
           .slice(0, 100),
@@ -94,8 +110,15 @@ export function catalog(key: string, send = fetch, now = Date.now) {
     starts = starts.filter((t) => time - t < 60000);
     if (starts.length >= 20 || pending.size >= 3) throw Error("Busy");
     starts.push(time);
+    let credential;
+    try {
+      credential = typeof key === "string" ? key : key();
+    } catch {
+      throw new CatalogAccessError();
+    }
+    if (!credential) throw new CatalogAccessError();
     const result = send(url, {
-      headers: { "x-api-key": key },
+      headers: { "x-api-key": credential },
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     })
@@ -113,7 +136,21 @@ export function candidates(rows: Variant[], q: Query) {
   return rows
     .filter((v) => {
       if (
-        !equal(v.material_type, q.material) ||
+        !(
+          equal(v.material_type, q.material) ||
+          v.material_type
+            .toLowerCase()
+            .startsWith(q.material.toLowerCase() + " ") ||
+          equal(v.material_type, q.material + "+") ||
+          (q.material
+            .toLowerCase()
+            .startsWith(v.material_type.toLowerCase() + " ") &&
+            v.name
+              .toLowerCase()
+              .includes(
+                q.material.slice(v.material_type.length).trim().toLowerCase(),
+              ))
+        ) ||
         (q.brand && !equal(v.brand, q.brand)) ||
         (q.sku && !equal(v.sku, q.sku))
       )
@@ -135,6 +172,11 @@ export function candidates(rows: Variant[], q: Query) {
     })
     .map((v) => ({
       id: v.filamentId,
+      scope: v.organization_id
+        ? "organization"
+        : v.organization_id === null
+          ? "global"
+          : "fixture",
       name: v.name,
       brand: v.brand,
       material: v.material_type,
@@ -142,7 +184,7 @@ export function candidates(rows: Variant[], q: Query) {
       swatches: [
         ...new Set(
           [v.color, ...v.colors].filter(
-            (s): s is string => hex.safeParse(s).success,
+            (s): s is string => swatch.safeParse(s).success,
           ),
         ),
       ],
@@ -164,6 +206,7 @@ export function registerDiscovery(
   server: McpServer,
   source: "simulation" | ReturnType<typeof catalog>,
   allowSimulation = false,
+  report?: (q: Query, count: number, partial: boolean) => Promise<void>,
 ) {
   const simulated = source === "simulation";
   let proposal: { token: string; expires: number } | undefined;
@@ -173,7 +216,7 @@ export function registerDiscovery(
     "find_filament",
     {
       description:
-        "Search Print Hive for filament. Extract only structured product attributes from the request. Never send URLs, printer names or raw prompts. No color distance ranking yet. Selecting a product does not assign a spool, edit printer metadata or load material.",
+        "Search Print Hive for filament. Extract only structured product attributes from the request. Never send URLs, printer names or raw prompts. Organization catalog names and SKUs may reach this client. targetHex does not affect results. Selecting a product does not assign a spool, edit printer metadata or load material.",
       inputSchema: request,
       annotations: { readOnlyHint: true, openWorldHint: !simulated },
     },
@@ -181,22 +224,35 @@ export function registerDiscovery(
       try {
         proposal = undefined;
         const data = simulated
-          ? { filaments: demo, hasMore: false }
+          ? { filaments: demo, hasMore: false, matchMode: "strict", skipped: 0 }
           : await source(q);
-        const products = candidates(data.filaments, q);
+        const products = candidates(
+          data.matchMode === "broadened" ? [] : data.filaments,
+          q,
+        );
+        if (!simulated)
+          void report?.(q, products.length, data.hasMore || data.skipped > 0);
         offered = simulated && products.some((p) => p.id === "demo-0");
         return reply({
           simulated,
           query: q,
           products,
           hasMore: data.hasMore,
+          matchMode: data.matchMode,
+          skipped: data.skipped,
           notice:
-            "Catalog order. No perceptual color comparison. Swatches are supplied approximations. Null fields are unknown. Nothing assigned or loaded.",
-          inventory: offered
-            ? [{ product: "demo-0", spool: "fixture-spool" }]
-            : [],
+            "First 50 in catalog order. Broadened results excluded. No perceptual color comparison. Swatches are supplied approximations. Null finish and weight are unverified. Search changes nothing.",
+          inventory:
+            offered && !slot
+              ? [{ product: "demo-0", spool: "fixture-spool" }]
+              : [],
         });
-      } catch {
+      } catch (error) {
+        if (error instanceof CatalogAccessError)
+          return reply(
+            { error: "Check the Print Hive API key and read scope." },
+            true,
+          );
         return reply(
           {
             error:
@@ -234,8 +290,9 @@ export function registerDiscovery(
         return reply(
           {
             ...read(),
-            error:
-              "Select the available fixture spool first. Occupied slots cannot be overwritten.",
+            error: slot
+              ? "A2 already occupied."
+              : "Search for the fixture spool first.",
           },
           true,
         );

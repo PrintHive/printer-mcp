@@ -1,5 +1,5 @@
 // Local evaluation only. FilamentColors.xyz swatch API (CC BY 4.0).
-// Pass downloaded page files as arguments. No product data is redistributed.
+// Pass downloaded page files as arguments.
 import { readFileSync } from "node:fs";
 import { candidates } from "../dist/discovery.js";
 import assert from "node:assert/strict";
@@ -43,7 +43,7 @@ console.log({
     variants.length - new Set(variants.map((r) => r.filamentId)).size,
   amazonLinks: records.filter((r) => r.amazon_purchase_link).length,
   manufacturerLinks: records.filter((r) => r.mfr_purchase_link).length,
-  exactAttributeRecallCount: found,
+  selfRetrievalCount: found,
   first,
   swatches,
   localFilterP95ms: timings[Math.ceil(0.95 * timings.length) - 1],

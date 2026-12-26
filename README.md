@@ -186,9 +186,9 @@ Public MIT components include [mqtt](https://github.com/PrintHive/mqtt), [lansco
 
 ### Filament discovery preview
 
-For local stdio search, supply a Print Hive read-scoped API key through
-`PRINTHIVE_FILAMENT_API_KEY` in the server environment. Keep the key out of
-chat. The optional `find_filament` tool sends product terms to Print Hive's
+For local stdio search run `node dist/cli.js filament-connect` to save a
+read-scoped Print Hive API key in your OS keyring. Use `serve --filaments`
+to opt in. Run `filament-forget` to remove it. Keep keys out of chat. Organization-specific names and SKUs may be visible to your AI client. The optional `find_filament` tool sends product terms to Print Hive's
 `GET /v1/filaments/search`. It filters the first 50 results in catalog order.
 A partial page search can miss matches. Requested HEX is shown for comparison
 only. Finish, weight, compatibility and offers may be unknown. The tool does
@@ -208,3 +208,25 @@ For a local filtering check download at least 100 swatches from the
 `node scripts/evaluate-discovery.mjs pages/*.json`. The script projects
 swatch records into catalog fields and searches by their own attributes.
 It measures self-retrieval, not independent color quality or live seller stock.
+
+Discovery reporting requires both the existing metrics opt-in and
+`PRINTER_MCP_DISCOVERY_METRICS=1`. Each successful live search sends one
+aggregate event to the configured collector. Only allowlisted material,
+brand, color and finish categories, whether HEX was requested, result count
+bucket and pagination status are included. No prompts, HEX values, URLs, SKU,
+printer names or account IDs are sent. Set `DO_NOT_TRACK=1`, remove the
+discovery flag or run `metrics off` to stop. Simulations never report.
+From the collector directory run `node server.ts coverage` to see demand
+and misses over 30 UTC days. The collector purges older counts at startup
+and daily. A zero-result partial search is inconclusive. Reports are
+unauthenticated counts and cannot establish purchases or unique users.
+
+For the interactive MCP Apps prototype launch `node /absolute/path/to/dist/filament/cli.js`.
+This is a separate sample scenario with Tessel Royal Violet and an occupied
+A2 on studio-1. Set `FILAMENT_DISCOVERY_SIMULATE=1` to preview a metadata
+change and confirm through a client supporting form elicitation. The card
+changes only its session copy. It leaves observed PETG and inventory intact.
+All products, illustrations, fit checks, stock and prices are simulated.
+Compare the swatches visually. The options are in catalog order within fit
+groups. No color distance is calculated. The card and the empty-slot text
+fixture above are independent and never access a printer.

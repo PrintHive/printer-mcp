@@ -12,6 +12,55 @@ const counts = z
   .strictObject({ saved: range, connected: range })
   .refine((x) => ranges.indexOf(x.connected) <= ranges.indexOf(x.saved));
 
+const demand = z.strictObject({
+  material: z.enum([
+    "pla",
+    "petg",
+    "abs",
+    "asa",
+    "tpu",
+    "pa",
+    "other",
+    "unspecified",
+  ]),
+  brand: z.enum([
+    "bambu lab",
+    "esun",
+    "polymaker",
+    "prusament",
+    "overture",
+    "sunlu",
+    "other",
+    "unspecified",
+  ]),
+  color: z.enum([
+    "black",
+    "white",
+    "red",
+    "blue",
+    "green",
+    "purple",
+    "yellow",
+    "orange",
+    "gray",
+    "pink",
+    "other",
+    "unspecified",
+  ]),
+  finish: z.enum([
+    "matte",
+    "silk",
+    "glossy",
+    "translucent",
+    "gradient",
+    "other",
+    "unspecified",
+  ]),
+  hexRequested: z.boolean(),
+  matches: range,
+  partial: z.boolean(),
+});
+
 export function collector(db: DatabaseSync) {
   const app = Fastify({ logger: false, bodyLimit: 512 });
   db.exec(
@@ -20,7 +69,40 @@ export function collector(db: DatabaseSync) {
   const record = db.prepare(
     "INSERT INTO totals VALUES(date('now'),?,?,1) ON CONFLICT(day,saved,connected) DO UPDATE SET reports=reports+1",
   );
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS discovery(day TEXT, material TEXT, brand TEXT, color TEXT, finish TEXT, hex_requested INTEGER, matches TEXT, partial INTEGER, searches INTEGER,
+      PRIMARY KEY(day,material,brand,color,finish,hex_requested,matches,partial));
+    CREATE VIEW IF NOT EXISTS discovery_coverage AS
+      SELECT material,brand,color,finish,hex_requested,SUM(searches) AS requests,
+        SUM(CASE WHEN partial=0 AND matches='0' THEN searches ELSE 0 END) AS misses,
+        SUM(CASE WHEN partial=1 AND matches='0' THEN searches ELSE 0 END) AS inconclusive
+      FROM discovery WHERE day>=date('now','-29 days')
+      GROUP BY material,brand,color,finish,hex_requested;
+  `);
+  const purge = () =>
+    db.exec("DELETE FROM discovery WHERE day<date('now','-29 days')");
+  purge();
+  const timer = setInterval(purge, 86_400_000);
+  timer.unref();
+  app.addHook("onClose", async () => {
+    clearInterval(timer);
+  });
+  const add = db.prepare(
+    "INSERT INTO discovery VALUES(date('now'),?,?,?,?,?,?,?,1) ON CONFLICT DO UPDATE SET searches=searches+1",
+  );
   const router = t.router({
+    discovery: t.procedure.input(demand).mutation(({ input }) => {
+      add.run(
+        input.material,
+        input.brand,
+        input.color,
+        input.finish,
+        Number(input.hexRequested),
+        input.matches,
+        Number(input.partial),
+      );
+      return true;
+    }),
     count: t.procedure.input(counts).mutation(({ input }) => {
       record.run(input.saved, input.connected);
       return true;
@@ -36,8 +118,21 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  await collector(new DatabaseSync("counts.sqlite")).listen({
-    host: "127.0.0.1",
-    port: 3000,
-  });
+  const db = new DatabaseSync("counts.sqlite");
+  const app = collector(db);
+  if (process.argv[2] === "coverage") {
+    console.table(
+      db
+        .prepare(
+          "SELECT * FROM discovery_coverage ORDER BY misses DESC, requests DESC",
+        )
+        .all(),
+    );
+    await app.close();
+    db.close();
+  } else
+    await app.listen({
+      host: "127.0.0.1",
+      port: 3000,
+    });
 }
