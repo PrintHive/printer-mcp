@@ -18,7 +18,7 @@
     "scripts/check-models.mjs"
   ],
   "scripts": {
-    "build": "tsc && node ui/build.mjs",
+    "build": "tsc && node ui/build.mjs && node ui/filament/build.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "start": "node dist/cli.js",
     "prepack": "npm run build",
