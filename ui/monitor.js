@@ -19,26 +19,39 @@ export function mount(app, doc) {
     if (!data || closed) return;
     const age = Math.max(0, Math.floor((Date.now() - data.at) / 1000));
     const live = !failed && data.connected && age < 30;
-    text(
-      "fresh",
-      (live
-        ? "Live"
-        : failed
-          ? "Stale"
-          : !data.connected
-            ? "Offline"
-            : "Stale") +
-        " · " +
-        (age < 3 ? "Now" : age + "s ago"),
-    );
+    const offline = !failed && !data.connected;
+    const freshness = live
+      ? "Live · " + (age < 3 ? "Now" : age + "s ago")
+      : offline
+        ? "Offline"
+        : "Stale · Last update " + clock(data.at);
+    text("fresh", freshness);
     $("fresh").className = live ? "live" : "";
     for (const id of ["pause", "stop"])
       $(id).disabled = !live || busy || !ticket;
     if (stream && Date.now() - lastFrame > 5000) clearPhoto();
-    if (!live) $("state").className = "badge";
-    if (!live && data.eta) {
-      text("eta", "Last ETA " + clock(data.eta));
-      text("remaining", "Refresh for updated timing");
+    if (!live) {
+      $("state").className = "badge";
+      text(
+        "state",
+        failed ? "Connection lost" : offline ? "Offline" : "Status outdated",
+      );
+      text("health", "");
+      $("health").hidden = true;
+      text(
+        "connection",
+        offline
+          ? "Printer offline"
+          : "Last known readings · refresh to check again",
+      );
+      text("eta", data.eta ? "Last ETA " + clock(data.eta) : "");
+      text("remaining", "");
+      text(
+        "warning",
+        data.warnings.length
+          ? "Last reported alerts\n" + data.warnings.join("\n")
+          : "",
+      );
     }
   }
   function clearPhoto() {
@@ -78,9 +91,10 @@ export function mount(app, doc) {
           "Unable to refresh. Check your connection.",
       );
       $("refresh").disabled = !name || busy;
-      text("connection", "Connection lost · last known values");
-      text("fresh", "Unavailable");
-      $("state").className = "badge";
+      if (!data) {
+        text("fresh", "Unavailable");
+        text("state", "No readings");
+      }
       tick();
       return;
     }
@@ -90,7 +104,13 @@ export function mount(app, doc) {
     ticket = result._meta?.ticket;
     text("message", "");
     text("name", "/ " + name);
-    text("state", d.state === "running" ? "Printing" : d.state);
+    const finished = ["finish", "finished", "complete", "completed"].includes(
+      d.state,
+    );
+    text(
+      "state",
+      finished ? "Finished" : d.state === "running" ? "Printing" : d.state,
+    );
     $("state").className = ["printing", "running"].includes(d.state)
       ? "badge active"
       : "badge";
@@ -102,11 +122,13 @@ export function mount(app, doc) {
     );
     text(
       "eta",
-      d.eta
-        ? "Done at " + clock(d.eta)
-        : d.state === "idle"
-          ? "Printer idle"
-          : "ETA unavailable",
+      finished
+        ? "Print complete"
+        : d.eta
+          ? "Done at " + clock(d.eta)
+          : d.state === "idle"
+            ? "Printer idle"
+            : "ETA unavailable",
     );
     text(
       "remaining",

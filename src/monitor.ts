@@ -114,6 +114,7 @@ export function registerMonitor(
       const old = previous.get(p.id);
       previous.set(p.id, reading);
       const advancing =
+        active(reading) &&
         old &&
         old.identity === identity &&
         old.layer !== undefined &&

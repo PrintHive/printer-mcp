@@ -342,6 +342,7 @@ test("packaged App initializes over the MCP Apps bridge and refreshes through th
       structuredContent: {
         ...result.structuredContent,
         progressPercent: 55,
+        health: "Layers advancing",
         job: "<img src=x>",
       },
     },
@@ -361,8 +362,52 @@ test("packaged App initializes over the MCP Apps bridge and refreshes through th
     },
   });
   await new Promise((r) => setTimeout(r, 20));
-  assert.match(el("fresh").textContent, /Stale/);
+  assert.match(el("fresh").textContent, /^Stale · Last update /);
+  assert.equal(el("state").textContent, "Connection lost");
+  assert.equal(el("health").hidden, true);
+  assert.equal(el("health").textContent, "");
+  assert.equal(el("percent").textContent, "55%");
+  assert.match(el("connection").textContent, /Last known/);
   assert.equal(el("refresh").disabled, false);
+
+  const update = async (changes) => {
+    send({
+      method: "ui/notifications/tool-result",
+      params: {
+        ...result,
+        structuredContent: {
+          ...result.structuredContent,
+          at: w.Date.now(),
+          ...changes,
+        },
+      },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+  };
+  await update({ connected: false, state: "offline" });
+  assert.equal(el("fresh").textContent, "Offline");
+  assert.equal(el("health").hidden, true);
+  await update({ at: w.Date.now() - 30000 });
+  assert.equal(el("state").textContent, "Status outdated");
+  assert.equal(el("health").hidden, true);
+  assert.doesNotMatch(el("connection").textContent, /Connected/);
+  await update({});
+  assert.equal(el("fresh").textContent, "Live · Now");
+  assert.equal(el("state").textContent, "printing");
+  assert.equal(el("health").hidden, false);
+  assert.equal(el("connection").textContent, "Connected to your printer");
+  assert.equal(el("message").textContent, "");
+  assert.equal(el("refresh").disabled, false);
+  await update({
+    state: "finish",
+    progressPercent: undefined,
+    eta: undefined,
+    layer: 62,
+    layers: 62,
+  });
+  assert.equal(el("eta").textContent, "Print complete");
+  assert.equal(el("remaining").textContent, "Layer 62 of 62");
+  assert.equal(el("bar").hidden, true);
   send({ id: 91, method: "ui/resource-teardown", params: {} });
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(!timers.has(15000) && !timers.has(750));
@@ -440,4 +485,40 @@ test("stale and regressed print tickets fail closed", async (t) => {
   const now = Date.now();
   t.mock.method(Date, "now", () => now + 46000);
   assert.ok((await pause(expired)).isError);
+});
+
+test("Bambu completion clears advancement, ETA and controls even if the final layer just changed", async (t) => {
+  let finished = false;
+  const { call } = await setup(
+    t,
+    {
+      writes: true,
+      inspect: async () =>
+        detail("bambu", {
+          print: {
+            gcode_state: finished ? "FINISH" : "RUNNING",
+            subtask_name: "fixture",
+            layer_num: finished ? 62 : 61,
+            total_layer_num: 62,
+            mc_remaining_time: finished ? 0 : 1,
+            nozzle_temper: 28.5,
+            bed_temper: 25.46875,
+            nozzle_target_temper: 0,
+            bed_target_temper: 0,
+            print_error: 0,
+          },
+        }),
+    },
+    async () => assert.fail(),
+  );
+  await call();
+  finished = true;
+  const result = await call("monitor_refresh");
+  assert.doesNotMatch(
+    result.content[0].text,
+    /advancing|Estimated finish|on target/,
+  );
+  assert.match(result.content[0].text, /Layer 62 of 62/);
+  assert.equal(result.structuredContent.canStop, false);
+  assert.equal(result.structuredContent.canPause, false);
 });
