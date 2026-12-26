@@ -221,3 +221,66 @@ test("catalog markup is shown as text and failures keep the last results", async
   assert.match($("message").textContent, /unavailable/);
   assert.match($("lead").textContent, /Royal Violet/);
 });
+test("authenticated search results render without invented offers, printer data or markup", async (t) => {
+  const { registerDiscovery, catalog } = await import("../dist/discovery.js");
+  const server = new McpServer({ name: "catalog", version: "1" });
+  const sample = {
+    filamentId: "A",
+    material_type: "PLA",
+    organization_id: "hidden",
+    colorName: "Violet",
+    colors: ["#66339980", "#123456"],
+    color: null,
+    name: "<script>sample</script>",
+    brand: "Acme",
+    diameter: 1.75,
+  };
+  registerDiscovery(
+    server,
+    catalog("fixture", async () =>
+      Response.json({
+        hasMore: false,
+        filaments: [
+          sample,
+          { ...sample, brand: "Beta", filamentId: "B", colors: [] },
+        ],
+      }),
+    ),
+  );
+  const client = new Client({ name: "test", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  t.after(() => client.close());
+  const [tool] = (await client.listTools()).tools;
+  assert.equal(
+    tool._meta.ui.resourceUri,
+    "ui://printhive/filament-discovery.html",
+  );
+  const { document: doc } = new JSDOM(html).window;
+  const app = { updateModelContext: async () => {} };
+  mount(app, doc);
+  app.ontoolresult(
+    await client.callTool({
+      name: "find_filament",
+      arguments: { material: "PLA" },
+    }),
+  );
+  const lead = doc.querySelector("#lead");
+  assert.match(lead.textContent, /Acme Violet/);
+  assert.match(lead.textContent, /Organization catalog/);
+  assert.match(lead.textContent, /#66339980, #123456/);
+  assert.match(lead.textContent, /AMS fit unknown/);
+  assert.equal(lead.querySelector("script"), null);
+  doc.querySelector("#choose").click();
+  assert.match(
+    doc.querySelector("#assign").textContent,
+    /No inventory or printer changes/,
+  );
+  assert.equal(doc.querySelector("#simulate"), null);
+  const select = doc.querySelector("select");
+  select.value = "Beta";
+  select.dispatchEvent(new doc.defaultView.Event("change", { bubbles: true }));
+  assert.match(lead.textContent, /Beta Violet/);
+  assert.match(lead.textContent, /Unknown/);
+});

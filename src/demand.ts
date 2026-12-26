@@ -21,6 +21,50 @@ export async function reportDemand(
   dir = home,
   send = fetch,
 ) {
+  const body = {
+    material: label(q.material, ["pla", "petg", "abs", "asa", "tpu", "pa"]),
+    brand: label(q.brand, [
+      "bambu lab",
+      "esun",
+      "polymaker",
+      "prusament",
+      "overture",
+      "sunlu",
+    ]),
+    color: label(q.colorName, [
+      "black",
+      "white",
+      "red",
+      "blue",
+      "green",
+      "purple",
+      "yellow",
+      "orange",
+      "gray",
+      "pink",
+    ]),
+    finish: label(q.finish, [
+      "matte",
+      "silk",
+      "glossy",
+      "translucent",
+      "gradient",
+    ]),
+    hexRequested: Boolean(q.targetHex),
+    matches: bucket(count),
+    partial,
+  };
+  await post("discovery", body, dir, send);
+}
+export function reportSelection(rank: number, dir = home, send = fetch) {
+  return post("selection", { rank: bucket(rank) }, dir, send);
+}
+async function post(
+  method: "discovery" | "selection",
+  body: object,
+  dir: string,
+  send: typeof fetch,
+) {
   if (
     process.env.PRINTER_MCP_DISCOVERY_METRICS !== "1" ||
     process.env.DO_NOT_TRACK ||
@@ -31,40 +75,7 @@ export async function reportDemand(
     const origin = readFileSync(join(dir, "metrics"), "utf8");
     if (!origin.startsWith("https://") || new URL(origin).origin !== origin)
       return;
-    const body = {
-      material: label(q.material, ["pla", "petg", "abs", "asa", "tpu", "pa"]),
-      brand: label(q.brand, [
-        "bambu lab",
-        "esun",
-        "polymaker",
-        "prusament",
-        "overture",
-        "sunlu",
-      ]),
-      color: label(q.colorName, [
-        "black",
-        "white",
-        "red",
-        "blue",
-        "green",
-        "purple",
-        "yellow",
-        "orange",
-        "gray",
-        "pink",
-      ]),
-      finish: label(q.finish, [
-        "matte",
-        "silk",
-        "glossy",
-        "translucent",
-        "gradient",
-      ]),
-      hexRequested: Boolean(q.targetHex),
-      matches: bucket(count),
-      partial,
-    };
-    const response = await send(origin + "/trpc/discovery", {
+    const response = await send(origin + "/trpc/" + method, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

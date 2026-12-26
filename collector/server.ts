@@ -70,6 +70,7 @@ export function collector(db: DatabaseSync) {
     "INSERT INTO totals VALUES(date('now'),?,?,1) ON CONFLICT(day,saved,connected) DO UPDATE SET reports=reports+1",
   );
   db.exec(`
+    CREATE TABLE IF NOT EXISTS selections(day TEXT, rank TEXT, selections INTEGER, PRIMARY KEY(day,rank));
     CREATE TABLE IF NOT EXISTS discovery(day TEXT, material TEXT, brand TEXT, color TEXT, finish TEXT, hex_requested INTEGER, matches TEXT, partial INTEGER, searches INTEGER,
       PRIMARY KEY(day,material,brand,color,finish,hex_requested,matches,partial));
     CREATE VIEW IF NOT EXISTS discovery_coverage AS
@@ -80,7 +81,9 @@ export function collector(db: DatabaseSync) {
       GROUP BY material,brand,color,finish,hex_requested;
   `);
   const purge = () =>
-    db.exec("DELETE FROM discovery WHERE day<date('now','-29 days')");
+    db.exec(
+      "DELETE FROM discovery WHERE day<date('now','-29 days'); DELETE FROM selections WHERE day<date('now','-29 days')",
+    );
   purge();
   const timer = setInterval(purge, 86_400_000);
   timer.unref();
@@ -91,6 +94,14 @@ export function collector(db: DatabaseSync) {
     "INSERT INTO discovery VALUES(date('now'),?,?,?,?,?,?,?,1) ON CONFLICT DO UPDATE SET searches=searches+1",
   );
   const router = t.router({
+    selection: t.procedure
+      .input(z.strictObject({ rank: z.enum(["1", "2", "3-5", "6+"]) }))
+      .mutation(({ input }) => {
+        db.prepare(
+          "INSERT INTO selections VALUES(date('now'),?,1) ON CONFLICT DO UPDATE SET selections=selections+1",
+        ).run(input.rank);
+        return true;
+      }),
     discovery: t.procedure.input(demand).mutation(({ input }) => {
       add.run(
         input.material,
@@ -125,6 +136,13 @@ if (
       db
         .prepare(
           "SELECT * FROM discovery_coverage ORDER BY misses DESC, requests DESC",
+        )
+        .all(),
+    );
+    console.table(
+      db
+        .prepare(
+          "SELECT rank, SUM(selections) AS selections FROM selections GROUP BY rank",
         )
         .all(),
     );

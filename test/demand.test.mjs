@@ -57,3 +57,21 @@ test("reports only aggregate labels with separate consent and honors revocation"
     ],
   ]);
 });
+test("selection reporting keeps only the original rank bucket and respects opt-out", async (t) => {
+  const { reportSelection } = await import("../dist/demand.js");
+  const dir = mkdtempSync(join(tmpdir(), "rank-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const calls = [];
+  const send = async (url, options) => {
+    calls.push([url, JSON.parse(options.body)]);
+    return new Response();
+  };
+  configure("https://example.org", dir);
+  process.env.PRINTER_MCP_DISCOVERY_METRICS = "1";
+  await reportSelection(5, dir, send);
+  process.env.PRINTER_MCP_NO_TELEMETRY = "1";
+  await reportSelection(3, dir, send);
+  assert.deepEqual(calls, [
+    ["https://example.org/trpc/selection", { rank: "3-5" }],
+  ]);
+});

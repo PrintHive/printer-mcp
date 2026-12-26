@@ -11,7 +11,7 @@ import {
   saveSliceKey,
   forgetSliceKey,
 } from "./slice-providers.js";
-import { reportDemand } from "./demand.js";
+import { reportDemand, reportSelection } from "./demand.js";
 import { catalog, registerDiscovery } from "./discovery.js";
 import { createServer } from "./server.js";
 import { configure } from "./metrics.js";
@@ -159,6 +159,11 @@ async function main() {
         catalog(() => filamentEntry().getPassword()),
         false,
         reportDemand,
+        process.env.PRINTER_MCP_DISCOVERY_METRICS === "1" &&
+          !process.env.DO_NOT_TRACK &&
+          !process.env.PRINTER_MCP_NO_TELEMETRY
+          ? reportSelection
+          : undefined,
       );
     return server.connect(new StdioServerTransport());
   }

@@ -53,3 +53,22 @@ test("demand view separates partial searches, rejects raw labels and expires old
   await restarted.close();
   db.close();
 });
+test("selections store only rank buckets", async () => {
+  const db = new DatabaseSync(":memory:");
+  const app = collector(db);
+  const send = (payload) =>
+    app.inject({ method: "POST", url: "/trpc/selection", payload });
+  for (const payload of [
+    { rank: "1", id: "private" },
+    { rank: "0" },
+    { rank: 1 },
+  ])
+    assert.equal((await send(payload)).statusCode, 400);
+  assert.equal((await send({ rank: "3-5" })).statusCode, 200);
+  assert.equal(
+    db.prepare("SELECT selections FROM selections").get().selections,
+    1,
+  );
+  await app.close();
+  db.close();
+});

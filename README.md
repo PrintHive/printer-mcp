@@ -211,7 +211,7 @@ It measures self-retrieval, not independent color quality or live seller stock.
 
 Discovery reporting requires both the existing metrics opt-in and
 `PRINTER_MCP_DISCOVERY_METRICS=1`. Each successful live search sends one
-aggregate event to the configured collector. Only allowlisted material,
+aggregate event to the configured collector. Choosing a product sends its original result position as a bucket (1, 2, 3–5, or 6+). Only allowlisted material,
 brand, color and finish categories, whether HEX was requested, result count
 bucket and pagination status are included. No prompts, HEX values, URLs, SKU,
 printer names or account IDs are sent. Set `DO_NOT_TRACK=1`, remove the

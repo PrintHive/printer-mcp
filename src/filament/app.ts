@@ -206,29 +206,7 @@ export function registerFilamentDiscovery(
     return plan(chosen, p, slot, spools, simulated.get(key(t)));
   }
 
-  server.registerResource(
-    "Print Hive filament discovery",
-    cardUri,
-    { mimeType },
-    async () => ({
-      contents: [
-        {
-          uri: cardUri,
-          mimeType,
-          text: readFileSync(
-            new URL("./filament-discovery.html", import.meta.url),
-            "utf8",
-          ),
-          _meta: {
-            ui: {
-              prefersBorder: false,
-              csp: { connectDomains: [], resourceDomains: [] },
-            },
-          },
-        },
-      ],
-    }),
-  );
+  registerCard(server);
   server.registerTool(
     "filament_discover",
     {
@@ -373,4 +351,30 @@ export function registerFilamentDiscovery(
         }
       },
     );
+}
+
+export function registerCard(server: McpServer) {
+  server.registerResource(
+    "Print Hive filament discovery",
+    cardUri,
+    { mimeType },
+    async () => ({
+      contents: [
+        {
+          uri: cardUri,
+          mimeType,
+          text: readFileSync(
+            new URL("./filament-discovery.html", import.meta.url),
+            "utf8",
+          ),
+          _meta: {
+            ui: {
+              prefersBorder: false,
+              csp: { connectDomains: [], resourceDomains: [] },
+            },
+          },
+        },
+      ],
+    }),
+  );
 }

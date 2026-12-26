@@ -67,11 +67,15 @@ export function mount(app, doc) {
     el(
       "div",
       { className: "pair" },
-      ...[data.query.hex, c.color.hex].map((hex, i) =>
+      ...[
+        data.query.hex,
+        ...(c.swatches?.length ? c.swatches : [c.color.hex]),
+      ].map((hex, i) =>
         el(
           "div",
-          { style: { background: hex, display: "grid" } },
-          labels && el("span", {}, (i ? "Filament " : "Target ") + hex),
+          { style: { backgroundColor: hex ?? "transparent", display: "grid" } },
+          labels &&
+            el("span", {}, (i ? "Filament " : "Target ") + (hex ?? "unknown")),
         ),
       ),
     );
@@ -130,7 +134,7 @@ export function mount(app, doc) {
           ),
         ),
       );
-    const picture = images[c.id];
+    const picture = Object.hasOwn(images, c.id) ? images[c.id] : undefined;
     const badge = data.near.includes(c)
       ? c.misses[0]
       : c === data.matches[0]
@@ -170,7 +174,11 @@ export function mount(app, doc) {
         el(
           "dl",
           { className: "facts" },
-          fact("Color", c.color.hex, "Visual comparison only"),
+          fact(
+            "Color",
+            c.swatches?.join(", ") || c.color.hex || "Unknown",
+            "Visual comparison only",
+          ),
           fact(
             "Price",
             el("span", { className: "price" }, price(c)),
@@ -286,7 +294,10 @@ export function mount(app, doc) {
             },
             ...line("Filament", (c) => c.brand + " " + c.color.name),
             ...line("Target and filament", (c) => pair(c)),
-            ...line("Swatch", (c) => c.color.hex),
+            ...line(
+              "Swatch",
+              (c) => c.swatches?.join(", ") || c.color.hex || "Unknown",
+            ),
             ...line("Finish", (c) => finishes[c.finish] ?? "Not listed"),
             ...line("Size", (c) => weight(c.netWeightGrams)),
             ...line("Price", price),
@@ -309,6 +320,11 @@ export function mount(app, doc) {
     const c = find(chosen);
     $("assign").hidden = !c;
     if (!c) return;
+    if (data.catalog) {
+      $("assign").textContent =
+        "Selected for comparison only. No inventory or printer changes.";
+      return;
+    }
     const slots =
       data.printers.find((p) => p.name === target.printer)?.slots ?? [];
     let done = false;
@@ -541,7 +557,7 @@ export function mount(app, doc) {
             .join(" "),
           q.netWeightGrams && weight(q.netWeightGrams),
           q.brand,
-          "target " + q.hex.toUpperCase(),
+          q.hex && "target " + q.hex.toUpperCase(),
           q.maxPrice && "up to " + money(q.maxPrice * 100, q.currency),
         ]
           .filter(Boolean)
@@ -581,6 +597,41 @@ export function mount(app, doc) {
       return;
     }
     data = result.structuredContent;
+    if (data.products) {
+      const { products, query, notice, hasMore, skipped } = data;
+      const matches = products.map((p, index) => ({
+        position: index + 1,
+        ...p,
+        brand: p.brand ?? "Brand unknown",
+        color: { hex: p.swatches[0] ?? null, name: p.colorName ?? p.name },
+        netWeightGrams: p.grams,
+        misses: [],
+        confidence: {
+          level: "unverified",
+          reasons: [
+            p.scope === "organization"
+              ? "Organization catalog"
+              : "Print Hive catalog",
+          ],
+        },
+        compatibility: { verdict: "unknown", checks: [] },
+      }));
+      data = {
+        catalog: true,
+        selectionReporting: data.selectionReporting,
+        query: { ...query, hex: query.targetHex, netWeightGrams: query.grams },
+        source: { label: "Print Hive catalog" },
+        matches,
+        near: [],
+        printers: [],
+        target: { printer: null, slot: null },
+        notes: [
+          notice,
+          hasMore ? "More results exist. Narrow your search." : "",
+          skipped ? skipped + " unreadable rows omitted." : "",
+        ].filter(Boolean),
+      };
+    }
     images = result._meta?.images ?? {};
     Object.assign(target, data.target);
     say(data.notes.join("\n"));
@@ -593,9 +644,28 @@ export function mount(app, doc) {
       say("Your chosen filament is not in these results, so it was cleared.");
       void tell("The user has no filament chosen in the filament card.");
     }
-    keepFocus(drawRefine);
+    if (data.catalog) {
+      const brands = [...new Set(data.matches.map((c) => c.brand))];
+      const allMatches = data.matches;
+      const select = el(
+        "select",
+        { name: "localBrand" },
+        ...options([["", "All brands"], ...brands.map((b) => [b, b])], ""),
+      );
+      select.onchange = (event) => {
+        event.stopPropagation();
+        data.matches = allMatches.filter(
+          (c) => !select.value || c.brand === select.value,
+        );
+        compared.clear();
+        focus = data.matches[0]?.id;
+        chosen = undefined;
+        draw();
+      };
+      $("refine").replaceChildren(field("Filter this page", select));
+    } else keepFocus(drawRefine);
     draw();
-    if (chosen) void review();
+    if (chosen && !data.catalog) void review();
   }
   async function refine() {
     const form = Object.fromEntries(new doc.defaultView.FormData($("refine")));
@@ -628,6 +698,16 @@ export function mount(app, doc) {
     const c = find(id);
     draw();
     $("assign").scrollIntoView?.({ block: "nearest" });
+    if (data.catalog) {
+      if (data.selectionReporting)
+        void call("selection", { rank: c.position }).catch(() => {});
+      void tell(
+        "Selected catalog option " +
+          c.position +
+          " on the original results page. No printer or inventory change.",
+      );
+      return;
+    }
     void tell(
       `The user chose ${c.brand} ${c.name}, ${c.color.name} (${c.id}) in the filament card. This is a selection only. It was not bought, added to inventory, assigned or loaded.`,
     );
