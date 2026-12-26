@@ -10,6 +10,7 @@ import { Effect, Stream } from "effect";
 import { ConnectionError } from "@printhive/mqtt";
 import { serve } from "@printhive/mqtt/server";
 import {
+  inspectAms,
   inspectCertificate,
   transientReadFailure,
   readFailureMessage,
@@ -93,6 +94,24 @@ test("Bambu TLS enrollment, authenticated request and response", async (t) => {
                       gcode_state: "RUNNING",
                       mc_percent: 31,
                       nozzle_temper: 202,
+                      ams: {
+                        ams_exist_bits: "1",
+                        tray_exist_bits: "2",
+                        ams: [
+                          {
+                            id: "0",
+                            tray: [
+                              {
+                                id: "1",
+                                tray_type: "PLA",
+                                tray_color: "00FF00FF",
+                                remain: 78,
+                                tag_uid: "private",
+                              },
+                            ],
+                          },
+                        ],
+                      },
                     },
                   }),
                 );
@@ -124,6 +143,19 @@ test("Bambu TLS enrollment, authenticated request and response", async (t) => {
         assert.equal(attempts, 4, "a control never retries");
         for (const action of ["pause", "stop"])
           yield* Effect.promise(() => control(p, "example", action, data));
+        const inventory = yield* Effect.promise(() => inspectAms(p, "example"));
+        assert.deepEqual(inventory, {
+          available: true,
+          slots: [
+            {
+              slot: "A2",
+              material: "PLA",
+              color: "#00FF00",
+              remainingPercent: 78,
+            },
+          ],
+          warnings: [],
+        });
       }),
     ),
   );

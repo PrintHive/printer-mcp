@@ -1,3 +1,4 @@
+import { ticketFresh, canIssueTicket } from "./print-policy.js";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { models, modelBySerial } from "@printhive/bambu-models";
@@ -61,6 +62,9 @@ export function registerMonitor(
   const tickets = new Map<string, Ticket>();
   const previous = new Map<string, Reading>();
   const pending = new Set<string>();
+  // Invalidate reads that cross a confirmation or dispatch, even if the
+  // command finishes before the camera or telemetry promise resolves.
+  const epochs = new Map<string, number>();
   const canConfirm = () =>
     !!server.server.getClientCapabilities()?.elicitation?.form;
   // Transport is attached after tool registration. Unknown transports default to stills.
@@ -108,6 +112,8 @@ export function registerMonitor(
       if (!p) return error("Unknown alias. Use list_printers.");
       const secret = store.secret(p);
       const cfg = config[name];
+      const epoch = epochs.get(p.id);
+      const busyAtStart = pending.has(p.id);
       // Claude can run the model tool and the App in separate processes.
       // Release the preview socket so only the visible App holds a stream.
       const startLive = initial && !remote() && !!cfg?.stream;
@@ -164,9 +170,14 @@ export function registerMonitor(
           ? at + 1000 * r.secondsLeft
           : undefined;
       const controllable =
-        enabled &&
-        !remote() &&
-        canConfirm() &&
+        canIssueTicket(
+          enabled,
+          !remote(),
+          canConfirm(),
+          busyAtStart || pending.has(p.id),
+          epoch === epochs.get(p.id),
+        ) &&
+        ticketFresh(Date.now() - at) &&
         !!r.job &&
         (active(reading) || ["paused", "pause"].includes(r.state)) &&
         (p.kind !== "prusalink" || Number.isSafeInteger(prusaId));
@@ -286,11 +297,12 @@ export function registerMonitor(
           remote() ||
           !canConfirm() ||
           pending.has(t.id) ||
-          Date.now() - t.at > 45000 ||
+          !ticketFresh(Date.now() - t.at) ||
           (action === "pause" && !active(t.reading))
         )
           return refused();
         pending.add(t.id);
+        epochs.set(t.id, (epochs.get(t.id) ?? 0) + 1);
         try {
           const result = await server.server.elicitInput(
             {
@@ -322,7 +334,8 @@ export function registerMonitor(
           const fresh = await inspect(p, secret);
           if (
             extra.signal.aborted ||
-            Date.now() - t.at > 45000 ||
+            !ticketFresh(Date.now() - t.at) ||
+            find(name)?.id !== t.id ||
             !sameJob(t.reading, fresh)
           )
             return refused();
