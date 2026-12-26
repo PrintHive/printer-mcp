@@ -102,13 +102,24 @@ export function planAms(input: z.infer<typeof amsPlanInput>) {
 
 // Standard four-tray units only. A saved tray profile can survive unloading,
 // so require the printer's presence bits before trusting its material.
+// Higher bits describe other hardware. Parse only A1–D4 to avoid losing low bits to rounding.
 const mask = z
   .string()
-  .regex(/^[a-f0-9]{1,8}$/i)
-  .transform((x) => parseInt(x, 16));
+  .regex(/^[a-f0-9]{1,64}$/i)
+  .transform((x) => parseInt(x.slice(-4), 16));
 const id = z
   .union([z.int().min(0).max(255), z.string().regex(/^[0-9]{1,3}$/)])
   .transform(Number);
+const standardTrays = z
+  .array(
+    z.object({
+      id,
+      tray_type: z.unknown().optional(),
+      tray_color: z.unknown().optional(),
+      remain: z.unknown().optional(),
+    }),
+  )
+  .max(4);
 const report = z.object({
   ams_exist_bits: mask,
   tray_exist_bits: mask,
@@ -116,16 +127,7 @@ const report = z.object({
     .array(
       z.object({
         id,
-        tray: z
-          .array(
-            z.object({
-              id,
-              tray_type: z.unknown().optional(),
-              tray_color: z.unknown().optional(),
-              remain: z.unknown().optional(),
-            }),
-          )
-          .max(4),
+        tray: z.unknown().optional(),
       }),
     )
     .max(16),
@@ -156,7 +158,9 @@ export function amsInventory(data: unknown) {
     if (!(units & (1 << index))) continue;
     if (found & (1 << index)) return unavailable();
     found |= 1 << index;
-    for (const tray of unit.tray) {
+    const parsed = standardTrays.safeParse(unit.tray);
+    if (!parsed.success) return unavailable();
+    for (const tray of parsed.data) {
       if (tray.id > 3) return unavailable();
       const bit = 1 << (index * 4 + tray.id);
       if (!(trays & bit)) continue;
