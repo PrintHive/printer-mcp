@@ -2,6 +2,9 @@
   "name": "@printhive/printer-mcp",
   "version": "0.2.0",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26"

@@ -7,17 +7,14 @@ Ask your AI client “Which printers are running?” or “How far along is stud
 Use a current Node.js 24 LTS release (24.15 or newer), npm and an unlocked macOS Keychain or Windows Credential Manager. Run these commands in a terminal.
 
 ```sh
-git clone https://github.com/PrintHive/printer-mcp.git
-cd printer-mcp
-npm ci
-npm run build
-node dist/cli.js add
-node dist/cli.js config
+npm install -g @printhive/printer-mcp
+printer-mcp add
+printer-mcp config
 ```
 
 1. Pick a simple alias like `studio-1`. Choose a protocol from the table below. For Bambu, accept the optional five-second SSDP search or enter the IP shown on the printer. Other protocols use manual entry. Use a private IPv4 address and reserve it in DHCP.
 2. Confirm the destination and enter the access code or API key at the hidden prompt. Keep credentials out of AI chats, command arguments and MCP configuration. The CLI saves the pairing and immediately tries a live status check.
-3. Merge the JSON printed by `config` into a client that accepts `mcpServers`, then restart the client. For clients with separate fields, copy the command and arguments. Re-run `config` if you move the checkout or change Node installations.
+3. Merge the JSON printed by `config` into a client that accepts `mcpServers`, then restart the client. For clients with separate fields, copy the command and arguments. Re-run `config` if you move the installation or change Node versions.
 4. Ask “Check the fleet and list any printers that did not respond.” No sample data is returned for unreachable printers.
 
 On macOS, allow Local Network access when prompted on the first check. If the prompt outlasts the check, grant access in System Settings → Privacy & Security → Local Network for the app or Node, then refresh. Bambu status reads retry a temporary connection failure once after three seconds within the original ten-second deadline. Certificate and authentication failures and print commands are never retried.
@@ -37,8 +34,8 @@ These are protocol-level integrations tested against local emulators. Physical p
 - `printer_status` takes a saved `name` and returns state, progress and available temperatures.
 - `printer_monitor` opens the inline monitor for one saved `name`. It can return a job name and a camera still to the client.
 - `fleet_status` checks up to four printers concurrently per batch. Connected means a valid response during this check. Saved counts entries, including offline printers.
-- Run `node dist/cli.js discover` to listen for Bambu announcements, `list` to inspect endpoints or `remove studio-1` to forget a device and delete its local keyring record. Remove and pair again after credential, IP or certificate changes. A request already in flight may finish.
-- For an installed command, run `npm install -g .` from the built checkout and use `printer-mcp` in place of `node dist/cli.js`.
+- Run `printer-mcp discover` to listen for Bambu announcements, `list` to inspect endpoints or `remove studio-1` to forget a device and delete its local keyring record. Remove and pair again after credential, IP or certificate changes. A request already in flight may finish.
+- To run from source, clone this repository, run `npm ci && npm run build` and use `node dist/cli.js` in place of `printer-mcp`.
 
 ### Choose where to slice
 
@@ -50,11 +47,11 @@ Ask “Show my slicing options” to call `slice_options`. Pick a provider for e
 | Print Hive CloudSlice | STL or 3MF already in your Print Hive library | `slice_submit` with `cloudslice` returns a request ID |
 | SliceLab (experimental) | Source ID from a running isolated Print Hive lab | `slice_submit` with `slicelab` returns a lab request ID. A stub executor may simulate completion. |
 
-**CloudSlice.** In your Print Hive account, create an organization API key with read and Library write (`models:write`) access. See [Print Hive MCP authentication](https://www.printhiv3d.com/docs/mcp). Run `node dist/cli.js slice-connect cloudslice` in your own terminal and enter it at the hidden prompt. This connection uses `https://api.printhiv3d.com/v1/mcp`. The existing Observer connection cannot create slices and retains its original permissions.
+**CloudSlice.** In your Print Hive account, create an organization API key with read and Library write (`models:write`) access. See [Print Hive MCP authentication](https://www.printhiv3d.com/docs/mcp). Run `printer-mcp slice-connect cloudslice` in your own terminal and enter it at the hidden prompt. This connection uses `https://api.printhiv3d.com/v1/mcp`. The existing Observer connection cannot create slices and retains its original permissions.
 
-**SliceLab.** Start your isolated lab separately with its MCP server on `http://127.0.0.1:13042/v1/mcp`. Run `node dist/cli.js slice-connect slicelab` with that lab's own temporary MCP key. Never enter a production key here. Use only lab fixtures. A loopback endpoint can still dispatch compute elsewhere depending on the lab configuration. Check the executor before submitting.
+**SliceLab.** Start your isolated lab separately with its MCP server on `http://127.0.0.1:13042/v1/mcp`. Run `printer-mcp slice-connect slicelab` with that lab's own temporary MCP key. Never enter a production key here. Use only lab fixtures. A loopback endpoint can still dispatch compute elsewhere depending on the lab configuration. Check the executor before submitting.
 
-The keys occupy separate OS keyring entries. Keep them out of prompts, environment variables and command arguments. Only connect trusted clients. Any client running this server as your OS user can use saved slicing access. Remove it with `node dist/cli.js slice-forget cloudslice` or `node dist/cli.js slice-forget slicelab` and revoke the corresponding key at its issuer. These options work without a local model directory or Bambu Studio installation.
+The keys occupy separate OS keyring entries. Keep them out of prompts, environment variables and command arguments. Only connect trusted clients. Any client running this server as your OS user can use saved slicing access. Remove it with `printer-mcp slice-forget cloudslice` or `printer-mcp slice-forget slicelab` and revoke the corresponding key at its issuer. These options work without a local model directory or Bambu Studio installation.
 
 Try “Use CloudSlice to find bracket.3mf in my library. Show me compatible P1S profiles for PLA. Ask before using compute.” For the lab, specify SliceLab and a lab source ID instead.
 
@@ -140,18 +137,18 @@ For an account alone, ask “Help me sign up for PrintHive” or “Help me sign
 
 ### Optional read-only connection
 
-Ask “Connect my PrintHive farm read-only.” The `printhive_connect` tool requests a client-hosted email prompt and browser approval. If the client lacks either prompt or times out, run `node dist/cli.js connect` in a local terminal. Use the terminal if you prefer to keep your email out of the MCP client. The client sees the pairing prompt. Never share a password, email verification link, recovery credential or login code in chat.
+Ask “Connect my PrintHive farm read-only.” The `printhive_connect` tool requests a client-hosted email prompt and browser approval. If the client lacks either prompt or times out, run `printer-mcp connect` in a local terminal. Use the terminal if you prefer to keep your email out of the MCP client. The client sees the pairing prompt. Never share a password, email verification link, recovery credential or login code in chat.
 
 1. Confirm submission of your email to PrintHive. Only the Observer profile is accepted. Older PrintHive deployments offering broad permissions are rejected before email submission.
 2. Follow the displayed link to app.printhiv3d.com. Sign up or sign in, select the farm, verify Printer MCP and `printers:read`, and enter the six-digit pairing code within ten minutes. You may decline without losing your account.
 3. Once approval completes, ask “List my PrintHive printers.” The `printhive_printers` tool returns names, connectivity and state for up to 200 printers. The cloud permission covers the hosted printer read scope, which includes more detail than this local tool returns. Local printer status and telemetry never use cloud results.
-4. The OS keyring stores one cloud assertion per OS login, separate from printer credentials. Any trusted MCP client running this server as you can use the connection. Access expires within 24 hours of registration. Disconnect under **Settings → Connected agents**. Run `node dist/cli.js forget-cloud` to erase the local copy before reconnecting. Local deletion alone does not revoke the grant.
+4. The OS keyring stores one cloud assertion per OS login, separate from printer credentials. Any trusted MCP client running this server as you can use the connection. Access expires within 24 hours of registration. Disconnect under **Settings → Connected agents**. Run `printer-mcp forget-cloud` to erase the local copy before reconnecting. Local deletion alone does not revoke the grant.
 
 These features need the companion PrintHive API migration and web release. No public deployment is assumed. See [Account handoff](ACCOUNT-HANDOFF.md) for the protocol.
 
 ### Import printers locally
 
-Run `node dist/cli.js migrate printers.json` to create a private, credential-free inventory. It contains aliases, protocols, addresses, ports and available serials. Nothing is uploaded. Keep the file private and delete it after setup.
+Run `printer-mcp migrate printers.json` to create a private, credential-free inventory. It contains aliases, protocols, addresses, ports and available serials. Nothing is uploaded. Keep the file private and delete it after setup.
 
 1. Follow [Getting started](https://www.printhiv3d.com/docs/getting-started) to install Hive Link and sign in.
 2. In **Printers → Import from Printer MCP**, choose the JSON file. Review matching discovered devices. Enter credentials directly in Hive Link. For unmatched devices or older builds, use manual setup. The importer does not automatically configure or transfer any device.
@@ -161,7 +158,7 @@ The CLI suggests migration locally when adding a second or subsequent printer. N
 
 ## Optional usage counts
 
-Off by default. No collector is preconfigured. Run `node dist/cli.js metrics on` to choose a trusted HTTPS origin and confirm, or `metrics off` to revoke. A nonempty `DO_NOT_TRACK` or `PRINTER_MCP_NO_TELEMETRY` suppresses reporting. The first fleet check per UTC day with consent attempts one POST to `/trpc/count`. A local daily marker prevents duplicate attempts. No retries that day, even after a network failure.
+Off by default. No collector is preconfigured. Run `printer-mcp metrics on` to choose a trusted HTTPS origin and confirm, or `metrics off` to revoke. A nonempty `DO_NOT_TRACK` or `PRINTER_MCP_NO_TELEMETRY` suppresses reporting. The first fleet check per UTC day with consent attempts one POST to `/trpc/count`. A local daily marker prevents duplicate attempts. No retries that day, even after a network failure.
 
 The complete payload looks like `{"saved":"3-5","connected":"2"}`. Allowed ranges are 0, 1, 2, 3–5 and 6+. No installation ID, account, alias, device identifier, job, prompt, address or error text is included. The receiver can see network metadata including the source IP. Reports measure fleet checks by range, not unique users. The service cannot identify or contact a particular user.
 
@@ -186,7 +183,7 @@ Public MIT components include [mqtt](https://github.com/PrintHive/mqtt), [lansco
 
 ### Filament discovery preview
 
-For local stdio search run `node dist/cli.js filament-connect` to save a
+For local stdio search run `printer-mcp filament-connect` to save a
 read-scoped Print Hive API key in your OS keyring. Use `serve --filaments`
 to opt in. Run `filament-forget` to remove it. Keep keys out of chat. Organization-specific names and SKUs may be visible to your AI client. The optional `find_filament` tool sends product terms to Print Hive's
 `GET /v1/filaments/search`. It filters the first 50 results in catalog order.
