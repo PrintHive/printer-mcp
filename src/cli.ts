@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { Entry } from "@napi-rs/keyring";
 import { input, password, select, confirm } from "@inquirer/prompts";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { writeFileSync } from "node:fs";
@@ -10,6 +11,8 @@ import {
   saveSliceKey,
   forgetSliceKey,
 } from "./slice-providers.js";
+import { reportDemand, reportSelection } from "./demand.js";
+import { catalog, registerDiscovery } from "./discovery.js";
 import { createServer } from "./server.js";
 import { configure } from "./metrics.js";
 
@@ -131,8 +134,39 @@ function fail(message: string) {
 }
 async function main() {
   const [, , command = "serve", arg] = process.argv;
-  if (command === "serve")
-    return createServer(inventory).connect(new StdioServerTransport());
+  const filamentEntry = () =>
+    new Entry("com.hiv3d.printer-mcp.filaments", "read");
+  if (command === "filament-connect") {
+    const key = await password({
+      message: "Print Hive read-scoped API key for api.printhiv3d.com",
+      mask: "*",
+    });
+    if (!key.trim() || /\s/.test(key)) throw Error("Invalid key");
+    filamentEntry().setPassword(key);
+    return console.log("Saved the filament key in the OS keyring.");
+  }
+  if (command === "filament-forget") {
+    filamentEntry().deletePassword();
+    return console.log(
+      "Removed the local filament key. Revoke it at its issuer.",
+    );
+  }
+  if (command === "serve") {
+    const server = createServer(inventory);
+    if (arg === "--filaments" && process.env.PRINTER_MCP_HOSTED !== "1")
+      registerDiscovery(
+        server,
+        catalog(() => filamentEntry().getPassword()),
+        false,
+        reportDemand,
+        process.env.PRINTER_MCP_DISCOVERY_METRICS === "1" &&
+          !process.env.DO_NOT_TRACK &&
+          !process.env.PRINTER_MCP_NO_TELEMETRY
+          ? reportSelection
+          : undefined,
+      );
+    return server.connect(new StdioServerTransport());
+  }
   if (command === "config")
     return console.log(
       JSON.stringify(
@@ -282,7 +316,7 @@ async function main() {
     }
     default:
       console.log(
-        "printer-mcp [serve | config | connect | forget-cloud | slice-connect PROVIDER | slice-forget PROVIDER | discover | add | list | remove NAME | migrate [NEW_FILE] | metrics on|off | help]",
+        "printer-mcp [serve [--filaments] | filament-connect | filament-forget | config | connect | forget-cloud | slice-connect PROVIDER | slice-forget PROVIDER | discover | add | list | remove NAME | migrate [NEW_FILE] | metrics on|off | help]",
       );
       if (!["--help", "help", "-h"].includes(command)) process.exitCode = 1;
   }

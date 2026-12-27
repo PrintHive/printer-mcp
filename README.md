@@ -183,3 +183,50 @@ java -cp /path/to/tla2tools.jar tlc2.TLC -workers 2 Delegation
 Tests use OpenSSL for temporary TLS fixtures. Set `TEST_NATIVE=1` to create, read and remove a random test credential in a separate namespace. CI pins TLC 1.7.4 by SHA-256. The two-device TLA+ model checks binding, consent, daily attempt limits and disjoint pending/completed reads. It abstracts fresh identity allocation, an atomic daily claim and credential lookup. It does not prove the TypeScript, TLS implementation, operating system or hardware correct.
 
 Public MIT components include [mqtt](https://github.com/PrintHive/mqtt), [lanscout](https://github.com/PrintHive/lanscout) and [bambu-models](https://github.com/PrintHive/bambu-models). Keep the production app, accounts and private workspace packages out of this dependency tree. See [release notes](RELEASE.md) for remaining verification.
+
+### Filament discovery preview
+
+For local stdio search run `node dist/cli.js filament-connect` to save a
+read-scoped Print Hive API key in your OS keyring. Use `serve --filaments`
+to opt in. Run `filament-forget` to remove it. Keep keys out of chat. Organization-specific names and SKUs may be visible to your AI client. The optional `find_filament` tool sends product terms to Print Hive's
+`GET /v1/filaments/search`. It filters the first 50 results in catalog order.
+A partial page search can miss matches. Requested HEX is shown for comparison
+only. Finish, weight, compatibility and offers may be unknown. The tool does
+not assign inventory, edit printer settings or move filament.
+
+For an offline example run `npm ci && npm run build`, then configure the MCP
+client to launch `node /absolute/path/to/dist/discovery-demo.js`. This separate
+server uses invented products and has no printer connection. Add the argument
+`--allow-simulated-assignment` to enable a process-local inventory simulation.
+Ask “Find a 1 kg matte purple PLA close to #663399 and assign it to my printer's
+AMS slot A2.” Select Demo Iris and preview the fixture spool assignment. Confirm
+only after reviewing the preview, then read A2. Restart to reset the fixture.
+
+For a local filtering check download at least 100 swatches from the
+[FilamentColors.xyz API](https://filamentcolors.xyz/api/swatch/) (pages 1–8,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Run
+`node scripts/evaluate-discovery.mjs pages/*.json`. The script projects
+swatch records into catalog fields and searches by their own attributes.
+It measures self-retrieval, not independent color quality or live seller stock.
+
+Discovery reporting requires both the existing metrics opt-in and
+`PRINTER_MCP_DISCOVERY_METRICS=1`. Each successful live search sends one
+aggregate event to the configured collector. Choosing a product sends its original result position as a bucket (1, 2, 3–5, or 6+). Only allowlisted material,
+brand, color and finish categories, whether HEX was requested, result count
+bucket and pagination status are included. No prompts, HEX values, URLs, SKU,
+printer names or account IDs are sent. Set `DO_NOT_TRACK=1`, remove the
+discovery flag or run `metrics off` to stop. Simulations never report.
+From the collector directory run `node server.ts coverage` to see demand
+and misses over 30 UTC days. The collector purges older counts at startup
+and daily. A zero-result partial search is inconclusive. Reports are
+unauthenticated counts and cannot establish purchases or unique users.
+
+For the interactive MCP Apps prototype launch `node /absolute/path/to/dist/filament/cli.js`.
+This is a separate sample scenario with Tessel Royal Violet and an occupied
+A2 on studio-1. Set `FILAMENT_DISCOVERY_SIMULATE=1` to preview a metadata
+change and confirm through the client form or the explicit sample-only checkbox. The card
+changes only its session copy. It leaves observed PETG and inventory intact.
+All products, illustrations, fit checks, stock and prices are simulated.
+Compare the swatches visually. The options are in catalog order within fit
+groups. No color distance is calculated. The card and the empty-slot text
+fixture above are independent and never access a printer.
